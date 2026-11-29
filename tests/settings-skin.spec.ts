@@ -480,3 +480,58 @@ test('设置侧栏选择器严格收紧至直接子代 > nav，杜绝误伤右�
   expect(SETTINGS_SKIN_CSS).toContain('[data-shortcut-modal="settings"] > nav button')
   expect(SETTINGS_SKIN_CSS).toContain('[data-shortcut-modal="settings"][data-sidebar-collapsed] > nav button')
 })
+
+test('decorateSettingsNav 在头部 React 组件挂载失败时不隐藏原生 Header 且不遗留空白节点', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.resetModules()
+  vi.doMock('../src/client/settings-skin/SettingsNavHeader.tsx', async importOriginal => {
+    const actual = await importOriginal<typeof import('../src/client/settings-skin/SettingsNavHeader.tsx')>()
+    return {
+      ...actual,
+      SettingsNavHeader: () => {
+        throw new Error('settings-nav-header-boom')
+      },
+    }
+  })
+
+  try {
+    const { decorateSettingsNav: decorateWithBrokenHeader } = await import('../src/client/settings-skin/index.ts')
+    const panel = document.createElement('div')
+    panel.setAttribute('data-shortcut-modal', 'settings')
+    const navHeader = document.createElement('div')
+    navHeader.className = 'navTitle'
+    const backButton = document.createElement('button')
+    backButton.type = 'button'
+    backButton.textContent = '返回'
+    const titleText = document.createTextNode('设置')
+    navHeader.append(backButton, titleText)
+
+    const nav = document.createElement('nav')
+    const navList = document.createElement('div')
+    navList.className = 'navList'
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.innerHTML = '<span class="navLabel">通用</span>'
+    navList.append(btn)
+    nav.append(navList)
+    panel.append(navHeader, nav)
+    document.body.append(panel)
+
+    const cleanup = decorateWithBrokenHeader(panel)
+    try {
+      // 挂载失败时保留宿主原生 Header 可见，且不附加空白 headerRoot 容器
+      expect(backButton.style.display).toBe('')
+      expect(titleText.textContent).toBe('设置')
+      expect(navHeader.querySelector('.dcu-settings-nav-header-root')).toBeNull()
+      // 分组装饰仍正常完成
+      expect(navList.querySelector('[data-dcu-group-header="personal"]')).not.toBeNull()
+    } finally {
+      cleanup()
+      panel.remove()
+    }
+  } finally {
+    vi.doUnmock('../src/client/settings-skin/SettingsNavHeader.tsx')
+    vi.resetModules()
+    vi.restoreAllMocks()
+  }
+})

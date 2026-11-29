@@ -3464,3 +3464,123 @@ describe('分区二级菜单的可访问性：', () => {
     expect(Array.from(document.querySelectorAll(`[${SECTION_HEADER_ATTR}]`)).some(header => header.textContent?.includes('已有分区'))).toBe(true)
   })
 })
+
+describe('宿主菜单面板挂载失败时的清理保障', () => {
+  it('openHostPanel 挂载异常时清理容器、调用 unmountReactTree 且不写入开启态标记', async () => {
+    vi.resetModules()
+    const actualMount = await vi.importActual<typeof import('../src/client/react-mount.ts')>('../src/client/react-mount.ts')
+    const failedPanelContainers: Element[] = []
+    const unmountPanelSpy = vi.fn((container: Element) => {
+      actualMount.unmountReactTree(container)
+    })
+    vi.doMock('../src/client/react-mount.ts', () => ({
+      mountReactTree: (container: Element, node: unknown) => {
+        if (container.isConnected) {
+          failedPanelContainers.push(container)
+          throw new Error('panel-mount-boom')
+        }
+        return actualMount.mountReactTree(container, node as never)
+      },
+      unmountReactTree: (container: Element) => {
+        if (failedPanelContainers.includes(container)) {
+          unmountPanelSpy(container)
+          return
+        }
+        actualMount.unmountReactTree(container)
+      },
+    }))
+
+    let disposeIsolated: (() => void) | undefined
+    const windowErrors: unknown[] = []
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault()
+      windowErrors.push(event.error)
+    }
+    window.addEventListener('error', onError)
+
+    try {
+      const isolatedSections = await import('../src/client/sidebar/sections/index.ts')
+      const isolatedStore = await import('../src/client/sidebar/sections/store.ts')
+      const isolatedModel = await import('../src/client/sidebar/sections/model.ts')
+
+      const doc = JSON.stringify({
+        sections: [
+          { id: isolatedModel.PINNED_SECTION_ID, name: '置顶', ids: ['a'] },
+          { id: isolatedModel.DEFAULT_SECTION_ID, name: '项目', ids: [] },
+        ],
+      })
+      isolatedStore.setSectionsTransport({
+        load: async () => doc,
+        save: async () => true,
+      })
+
+      mountFixture(['a'])
+      const fake = fakeWorkspaces(['a'])
+      disposeIsolated = isolatedSections.observeWorkspaceSections({
+        get: (name: string) => (name === 'workspaces' ? fake.service : undefined),
+        slots: {
+          entries: (name: string) => (name === 'sidebar.workspaces.directoryFlow' ? [{}] : []),
+          subscribe: () => () => {},
+        },
+      } as never)
+
+      for (let i = 0; i < 6; i += 1) {
+        await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()))
+        await Promise.resolve()
+      }
+      await isolatedStore.flushSectionsSave()
+
+      const header = document.querySelector<HTMLElement>(`[${isolatedSections.SECTION_HEADER_ATTR}="${isolatedModel.PINNED_SECTION_ID}"]`)!
+      expect(header).not.toBeNull()
+      const bodyCountBefore = document.body.children.length
+
+      const moreBtn = header.querySelector<HTMLButtonElement>('.dcu-ws-section-actions button[data-dcu-action="more"]')!
+      moreBtn.click()
+
+      expect(windowErrors).toHaveLength(1)
+      expect((windowErrors[0] as Error).message).toBe('panel-mount-boom')
+      expect(failedPanelContainers).toHaveLength(1)
+      expect(unmountPanelSpy).toHaveBeenCalledTimes(1)
+      expect(unmountPanelSpy).toHaveBeenCalledWith(failedPanelContainers[0])
+      expect(failedPanelContainers[0].isConnected).toBe(false)
+      expect(document.body.children.length).toBe(bodyCountBefore)
+      expect(document.querySelector('.dcu-ws-section-menu')).toBeNull()
+      expect(header.getAttribute('data-menu-open')).toBeNull()
+
+      // 二级 flyout 场景：挂在宿主 [role="menu"] 内时也必须移除残留容器且不置 aria-expanded
+      const parentMenu = document.createElement('div')
+      parentMenu.setAttribute('role', 'menu')
+      parentMenu.innerHTML = '<div><button role="menuitem"><span><svg></svg></span><span>重命名</span></button></div>'
+      document.body.appendChild(parentMenu)
+      document.querySelector<HTMLButtonElement>('button[aria-label="a 操作"]')!.click()
+      await Promise.resolve()
+
+      const assignItem = parentMenu.querySelector<HTMLElement>('button[aria-haspopup="menu"]')!
+      expect(assignItem).not.toBeNull()
+      const menuChildrenBefore = parentMenu.children.length
+      assignItem.click()
+
+      expect(windowErrors).toHaveLength(2)
+      expect((windowErrors[1] as Error).message).toBe('panel-mount-boom')
+      expect(failedPanelContainers).toHaveLength(2)
+      expect(unmountPanelSpy).toHaveBeenCalledTimes(2)
+      expect(unmountPanelSpy).toHaveBeenNthCalledWith(2, failedPanelContainers[1])
+      expect(failedPanelContainers[1].isConnected).toBe(false)
+      expect(parentMenu.children.length).toBe(menuChildrenBefore)
+      expect(assignItem.getAttribute('aria-expanded')).not.toBe('true')
+    } finally {
+      window.removeEventListener('error', onError)
+      disposeIsolated?.()
+      try {
+        const isolatedStore = await import('../src/client/sidebar/sections/store.ts')
+        isolatedStore.setSectionsTransport(undefined)
+      } catch {
+        // 忽略清理异常
+      }
+      vi.doUnmock('../src/client/react-mount.ts')
+      vi.resetModules()
+      vi.restoreAllMocks()
+      document.body.innerHTML = ''
+    }
+  })
+})

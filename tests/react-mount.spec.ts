@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 describe('react-mount (React 18 / React 19 兼容挂载辅助)', () => {
   afterEach(() => {
+    vi.doUnmock('react-dom/client')
+    vi.doUnmock('react-dom')
     vi.restoreAllMocks()
     vi.resetModules()
     document.body.innerHTML = ''
@@ -74,6 +76,43 @@ describe('react-mount (React 18 / React 19 兼容挂载辅助)', () => {
     const host = document.createElement('div')
     expect(() => mountReactTree(host, React.createElement('div'))).not.toThrow()
     expect(() => mountReactTree(host, React.createElement('div'))).toThrow('react-19-rerender-boom')
+    unmountReactTree(host)
+  })
+
+  it('真实 React 18 首次同步渲染抛错时清理 WeakMap 与根容器并允许后续重建挂载', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { mountReactTree, unmountReactTree } = await import('../src/client/react-mount.ts')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+
+    function Boom(): React.ReactNode {
+      throw new Error('react-18-mount-boom')
+    }
+
+    expect(() => mountReactTree(host, React.createElement(Boom))).toThrow('react-18-mount-boom')
+    expect(host.innerHTML).toBe('')
+    expect(() => unmountReactTree(host)).not.toThrow()
+
+    mountReactTree(host, React.createElement('span', { 'data-testid': 'recovered' }, 'ok'))
+    expect(host.querySelector('[data-testid="recovered"]')?.textContent).toBe('ok')
+    unmountReactTree(host)
+  })
+
+  it('真实 React 18 复用同一 Root 同步重渲染抛错时重抛原始错误且可继续恢复更新', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { mountReactTree, unmountReactTree } = await import('../src/client/react-mount.ts')
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+
+    function Boom(): React.ReactNode {
+      throw new Error('react-18-rerender-boom')
+    }
+
+    mountReactTree(host, React.createElement('span', { 'data-testid': 'v' }, 'initial'))
+    expect(() => mountReactTree(host, React.createElement(Boom))).toThrow('react-18-rerender-boom')
+
+    mountReactTree(host, React.createElement('span', { 'data-testid': 'v' }, 'after-error'))
+    expect(host.querySelector('[data-testid="v"]')?.textContent).toBe('after-error')
     unmountReactTree(host)
   })
 })
