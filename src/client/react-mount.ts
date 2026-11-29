@@ -27,8 +27,17 @@ export function mountReactTree(container: Element, node: ReactNode): Root {
     }
     newEntry.root = createRoot(container, {
       onUncaughtError: (error: unknown) => {
-        if (newEntry.capture !== null) newEntry.capture.push(error)
-        else globalThis.reportError?.(error)
+        if (newEntry.capture !== null) {
+          newEntry.capture.push(error)
+          return
+        }
+        if (typeof globalThis.reportError === 'function') {
+          globalThis.reportError(error)
+          return
+        }
+        queueMicrotask(() => {
+          throw error
+        })
       },
     } as Parameters<typeof createRoot>[1])
     entry = newEntry

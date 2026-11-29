@@ -31,6 +31,8 @@ const stripMissingSourcemap: Plugin = {
   },
 }
 
+// 0.2.3-alpha.3+ 宿主将客户端导出迁至 ./client；在 Vitest 下显式映射至其 src/client/index.ts
+// 以便直接转换 TS/CSS 模块源码，老宿主则继续解析默认入口；真实产物兼容另由 run-compat-host 校验。
 const clientAliases = Object.fromEntries(
   ['@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-slots']
     .map(name => [name, resolveClientSourceAlias(name)])

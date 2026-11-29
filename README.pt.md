@@ -142,7 +142,7 @@ Ações imediatas na lista de conversas: Fixar, Renomear, Marcar como não lido/
 ## Compatibilidade com o Host
 
 * **Gerações Suportadas**: Linha completa DeepSeek Harness `0.2.x` (`>=0.2.2-rc.1 <0.3.0-0`);
-* **Compilações Verificadas**: Todas as versões Release Candidate `0.2.2` (`0.2.2-rc.1`–`0.2.2-rc.5`) mantêm a verificação do 2.4.4; `0.2.3` (`0.2.3-alpha.2`–`0.2.3-alpha.3`) está verificado com as correções atuais de React 19 e autenticação;
+* **Compilações Verificadas**: `0.2.2-rc.1`, `0.2.2-rc.5` e `0.2.3-alpha.3` foram verificados de ponta a ponta com a 2.4.10 (`0.2.2-rc.2`–`0.2.2-rc.4` e `0.2.3-alpha.2` permanecem na faixa compatível, mas não foram reexecutados individualmente nesta versão);
 * **Requisitos de Execução**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Aviso**: Não habilite o Codex UI e o `ds-bot` simultaneamente, pois ambos alteram os slots da barra lateral com potenciais conflitos.

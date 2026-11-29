@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.10] - 2026-11-29
+
+- **Support DeepSeek Harness `0.2.3-alpha.3` While Preserving `0.2.2-rc.1+` Compatibility**:
+  - Updated standalone sidebar, workspace section menu, and settings search header rendering so Codex UI works cleanly on DeepSeek Harness `0.2.3-alpha.3` (React 19) while keeping full compatibility with `0.2.2-rc.1` and later `0.2.x` hosts;
+  - Hardened fallback cleanup when mounting the settings search header or workspace section menu fails so the host's native header remains visible and no orphaned menu containers are left behind.
+- **Skip Auto-Titling for Side Conversations**:
+  - Side conversations forked from an existing session are no longer automatically renamed on their first prompt, matching subagent, scheduled, and channel session behavior.
+
 ## [2.4.9] - 2026-11-28
 
 - **Fix Sidebar "New Session" Button and Quick Entry Placement When Coexisting with Claude Style (Issue #117)**:

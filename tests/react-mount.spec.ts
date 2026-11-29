@@ -115,4 +115,57 @@ describe('react-mount (React 18 / React 19 兼容挂载辅助)', () => {
     expect(host.querySelector('[data-testid="v"]')?.textContent).toBe('after-error')
     unmountReactTree(host)
   })
+
+  it('挂载周期外触发 onUncaughtError 时优先调用 reportError，缺失时通过 queueMicrotask 抛出而不静默吞错', async () => {
+    let capturedOptions: { onUncaughtError?: (err: unknown) => void } | undefined
+    vi.doMock('react-dom/client', () => ({
+      createRoot: (_container: Element, options?: { onUncaughtError?: (err: unknown) => void }) => {
+        capturedOptions = options
+        return {
+          render: () => {},
+          unmount: () => {},
+        }
+      },
+    }))
+    vi.doMock('react-dom', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('react-dom')>()
+      return {
+        ...actual,
+        flushSync: (fn: () => void) => fn(),
+      }
+    })
+
+    const { mountReactTree, unmountReactTree } = await import('../src/client/react-mount.ts')
+    const host = document.createElement('div')
+    mountReactTree(host, React.createElement('div'))
+
+    const reportErrorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'reportError')
+    const microtaskQueue: Array<VoidFunction> = []
+    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation(cb => {
+      microtaskQueue.push(cb)
+    })
+
+    try {
+      const reportSpy = vi.fn()
+      Object.defineProperty(globalThis, 'reportError', { value: reportSpy, configurable: true, writable: true })
+      const err1 = new Error('async-with-report-error')
+      capturedOptions?.onUncaughtError?.(err1)
+      expect(reportSpy).toHaveBeenCalledTimes(1)
+      expect(reportSpy).toHaveBeenCalledWith(err1)
+      expect(microtaskQueue).toHaveLength(0)
+
+      Object.defineProperty(globalThis, 'reportError', { value: undefined, configurable: true, writable: true })
+      const err2 = new Error('async-without-report-error')
+      capturedOptions?.onUncaughtError?.(err2)
+      expect(microtaskQueue).toHaveLength(1)
+      expect(() => microtaskQueue[0]()).toThrow('async-without-report-error')
+    } finally {
+      if (reportErrorDescriptor) {
+        Object.defineProperty(globalThis, 'reportError', reportErrorDescriptor)
+      } else {
+        delete (globalThis as { reportError?: unknown }).reportError
+      }
+      unmountReactTree(host)
+    }
+  })
 })

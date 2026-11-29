@@ -8,6 +8,7 @@ import { en, zh } from '../locales.ts'
 export const SETTINGS_SKIN_STYLE_ID = 'dcu-official-settings-skin'
 
 const MOBILE_SETTINGS_QUERY = '(max-width: 767px)'
+let warnedHeaderMountFailure = false
 
 export const SETTINGS_SKIN_CSS = `
 /* 全屏工作台 Presentation 遮罩层铺满
@@ -1654,8 +1655,12 @@ export function decorateSettingsNav(panelEl: HTMLElement): () => void {
     try {
       mountReactTree(headerRoot, React.createElement(SettingsNavHeader))
       headerMounted = true
-    } catch {
+    } catch (error) {
       // 挂载失败时保留宿主原始 Header 内容，避免空白导航头或打断 MutationObserver
+      if (!warnedHeaderMountFailure) {
+        warnedHeaderMountFailure = true
+        console.warn('[codex-ui:settings-skin] 设置导航头挂载失败，已保留宿主原生标题栏:', error)
+      }
       unmountReactTree(headerRoot)
     }
     if (headerMounted) {

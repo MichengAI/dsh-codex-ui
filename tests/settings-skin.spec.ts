@@ -483,6 +483,7 @@ test('设置侧栏选择器严格收紧至直接子代 > nav，杜绝误伤右�
 
 test('decorateSettingsNav 在头部 React 组件挂载失败时不隐藏原生 Header 且不遗留空白节点', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.resetModules()
   vi.doMock('../src/client/settings-skin/SettingsNavHeader.tsx', async importOriginal => {
     const actual = await importOriginal<typeof import('../src/client/settings-skin/SettingsNavHeader.tsx')>()
@@ -518,14 +519,17 @@ test('decorateSettingsNav 在头部 React 组件挂载失败时不隐藏原生 H
     document.body.append(panel)
 
     const cleanup = decorateWithBrokenHeader(panel)
+    const cleanupSecond = decorateWithBrokenHeader(panel)
     try {
       // 挂载失败时保留宿主原生 Header 可见，且不附加空白 headerRoot 容器
       expect(backButton.style.display).toBe('')
       expect(titleText.textContent).toBe('设置')
       expect(navHeader.querySelector('.dcu-settings-nav-header-root')).toBeNull()
+      expect(warnSpy).toHaveBeenCalledTimes(1)
       // 分组装饰仍正常完成
       expect(navList.querySelector('[data-dcu-group-header="personal"]')).not.toBeNull()
     } finally {
+      cleanupSecond()
       cleanup()
       panel.remove()
     }
