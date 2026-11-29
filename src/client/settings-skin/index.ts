@@ -1648,27 +1648,34 @@ export function decorateSettingsNav(panelEl: HTMLElement): () => void {
   // 1. 装饰顶部 Header（返回箭头 + 搜索框，挂载 React 宿主原生 Input 原语）
   let cleanHeader = () => {}
   if (navHeader && !navHeader.querySelector('.dcu-settings-nav-header-root')) {
-    const originalChildren = Array.from(navHeader.childNodes)
-    originalChildren.forEach(child => {
-      if (child instanceof HTMLElement) {
-        child.style.display = 'none'
-      } else if (child.nodeType === 3) {
-        child.textContent = ''
-      }
-    })
-
     const headerRoot = document.createElement('div')
     headerRoot.className = 'dcu-settings-nav-header-root'
-
-    mountReactTree(headerRoot, React.createElement(SettingsNavHeader))
-    navHeader.appendChild(headerRoot)
-
-    cleanHeader = () => {
+    let headerMounted = false
+    try {
+      mountReactTree(headerRoot, React.createElement(SettingsNavHeader))
+      headerMounted = true
+    } catch {
+      // 挂载失败时保留宿主原始 Header 内容，避免空白导航头或打断 MutationObserver
       unmountReactTree(headerRoot)
-      headerRoot.remove()
+    }
+    if (headerMounted) {
+      const originalChildren = Array.from(navHeader.childNodes)
       originalChildren.forEach(child => {
-        if (child instanceof HTMLElement) child.style.removeProperty('display')
+        if (child instanceof HTMLElement) {
+          child.style.display = 'none'
+        } else if (child.nodeType === 3) {
+          child.textContent = ''
+        }
       })
+      navHeader.appendChild(headerRoot)
+
+      cleanHeader = () => {
+        unmountReactTree(headerRoot)
+        headerRoot.remove()
+        originalChildren.forEach(child => {
+          if (child instanceof HTMLElement) child.style.removeProperty('display')
+        })
+      }
     }
   }
 

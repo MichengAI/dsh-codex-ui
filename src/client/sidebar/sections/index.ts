@@ -1409,38 +1409,46 @@ export function observeWorkspaceSections(
       document.body.appendChild(container)
     }
     // 同步渲染：定位要量真实尺寸，异步渲染会让第一次量到 null 而丢掉定位
-    mountReactTree(
-      container,
-      createElement(
-        MenuSurface as never,
-        {
-          role: 'menu',
-          'aria-label': text('sections.menu', '分区'),
-          className: MENU_CLASS,
-          'data-dcu-menu-surface': 'true',
-          ...(parentMenu === null || parentMenu === undefined ? {} : { 'data-flyout': 'true' }),
-        },
-        createElement('div', { className: `${MENU_CLASS}-scroll` },
-          items.map(item =>
-            createElement(
-              MenuItemButton as never,
-              {
-                key: item.label,
-                icon: createElement('span', {
-                  style: { display: 'inline-flex' },
-                  dangerouslySetInnerHTML: { __html: item.icon },
-                }),
-                onSelect: () => {
-                  closeSectionMenu()
-                  item.onSelect()
+    try {
+      mountReactTree(
+        container,
+        createElement(
+          MenuSurface as never,
+          {
+            role: 'menu',
+            'aria-label': text('sections.menu', '分区'),
+            className: MENU_CLASS,
+            'data-dcu-menu-surface': 'true',
+            ...(parentMenu === null || parentMenu === undefined ? {} : { 'data-flyout': 'true' }),
+          },
+          createElement('div', { className: `${MENU_CLASS}-scroll` },
+            items.map(item =>
+              createElement(
+                MenuItemButton as never,
+                {
+                  key: item.label,
+                  icon: createElement('span', {
+                    style: { display: 'inline-flex' },
+                    dangerouslySetInnerHTML: { __html: item.icon },
+                  }),
+                  onSelect: () => {
+                    closeSectionMenu()
+                    item.onSelect()
+                  },
                 },
-              },
-              item.label,
+                item.label,
+              ),
             ),
           ),
         ),
-      ),
-    )
+      )
+    } catch (error) {
+      unmountReactTree(container)
+      flyoutExitCleanup?.()
+      flyoutExitCleanup = undefined
+      container.remove()
+      throw error
+    }
 
     // 提升到 top layer：宿主侧边栏/工作区树自己的层级可能高于任何 z-index 数字，
     // 仅靠 z-index 会出现「菜单被侧边栏行文字压住」。popover 进入 top layer 后与 z-index 无关，
