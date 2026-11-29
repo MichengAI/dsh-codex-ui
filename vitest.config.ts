@@ -1,13 +1,26 @@
 import { readFileSync } from 'node:fs'
-import { defineConfig } from 'vitest/config'
+import { createRequire } from 'node:module'
+import { defineConfig, type Plugin } from 'vitest/config'
 
-/** 移除 node_modules 中引用缺失 .map 的 sourceMappingURL 注释，避免 Vite 读取失败告警。 */
-const stripMissingSourcemap = {
+const require = createRequire(import.meta.url)
+
+function resolveClientSourceAlias(packageName: string): string | undefined {
+  try {
+    const pkg = JSON.parse(readFileSync(require.resolve(`${packageName}/package.json`), 'utf8')) as {
+      exports?: Record<string, unknown>
+    }
+    if (pkg.exports?.['./client'] === undefined) return undefined
+    return require.resolve(`${packageName}/src/client/index.ts`)
+  } catch {
+    return undefined
+  }
+}
+
+const stripMissingSourcemap: Plugin = {
   name: 'strip-missing-sourcemap',
-  load(id: string): string | undefined {
-    if (!id.includes('node_modules')) return undefined
-    const file = id.split('?')[0]
-    if (!file.endsWith('.js')) return undefined
+  load(id) {
+    const file = id.split('?', 1)[0]
+    if (!file.endsWith('.js') && !file.endsWith('.mjs')) return undefined
     let code: string
     try {
       code = readFileSync(file, 'utf8')
@@ -18,8 +31,17 @@ const stripMissingSourcemap = {
   },
 }
 
+const clientAliases = Object.fromEntries(
+  ['@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-slots']
+    .map(name => [name, resolveClientSourceAlias(name)])
+    .filter((entry): entry is [string, string] => entry[1] !== undefined),
+)
+
 export default defineConfig({
   plugins: [stripMissingSourcemap],
+  resolve: {
+    alias: clientAliases,
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./tests/vitest-setup.ts'],

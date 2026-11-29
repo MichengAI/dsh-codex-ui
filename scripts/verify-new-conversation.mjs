@@ -39,12 +39,24 @@ function moduleStyle(name) {
 }
 const modules = ['ConversationRoot', 'HeroShell', 'InputBar'].map(moduleStyle)
 const [r, h, i] = modules.map(m => m.classes)
-// 只读取宿主发布包中的图形常量，避免在 Node 中加载浏览器 CSS 模块。
-const primitives = ts.createSourceFile('primitives.js', readFileSync(require.resolve('@deepseek-ai/dsh-client-ui-primitives'), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
-const declarations = primitives.statements.filter(ts.isVariableStatement).flatMap(statement => [...statement.declarationList.declarations])
+// 只读取宿主发布包中的图形常量，避免在 Node 中加载浏览器 CSS 模块；兼容 0.2.2 与 0.2.3-alpha.3+ 子路径迁移。
+const resolvePrimitivesBundle = () => {
+  try {
+    return require.resolve('@deepseek-ai/dsh-client-ui-primitives/client')
+  } catch {
+    return require.resolve('@deepseek-ai/dsh-client-ui-primitives')
+  }
+}
+const primitives = ts.createSourceFile('primitives.js', readFileSync(resolvePrimitivesBundle(), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
+const declarations = []
+const visit = node => {
+  if (ts.isVariableDeclaration(node)) declarations.push(node)
+  ts.forEachChild(node, visit)
+}
+visit(primitives)
 const fishPath = declarations.find(declaration => declaration.name.getText(primitives) === 'FISH_LOGO_PATH')?.initializer
 const fishViewBox = declarations.find(declaration => declaration.name.getText(primitives) === 'FISH_LOGO_VIEWBOX')?.initializer
-assert.ok(fishPath && ts.isStringLiteral(fishPath) && fishViewBox && ts.isObjectLiteralExpression(fishViewBox), '宿主鲸鱼图形常量发生变化，需重新核对')
+assert.ok(fishPath && (ts.isStringLiteral(fishPath) || ts.isNoSubstitutionTemplateLiteral(fishPath)) && fishViewBox && ts.isObjectLiteralExpression(fishViewBox), '宿主鲸鱼图形常量发生变化，需重新核对')
 const fishDimensions = Object.fromEntries(fishViewBox.properties.map(property => {
   assert.ok(ts.isPropertyAssignment(property) && ts.isNumericLiteral(property.initializer))
   return [property.name.getText(primitives), Number(property.initializer.text)]

@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import React from 'react'
-import { render, unmountComponentAtNode } from 'react-dom'
+import { mountReactTree, unmountReactTree } from '../react-mount.ts'
 import { classifySettingsButton, SETTINGS_NAV_GROUPS } from './model.ts'
 import { getNavSearchQuery, subscribeNavSearch, setSkinEnabledState, SettingsNavHeader } from './SettingsNavHeader.tsx'
 import { en, zh } from '../locales.ts'
@@ -1660,11 +1660,11 @@ export function decorateSettingsNav(panelEl: HTMLElement): () => void {
     const headerRoot = document.createElement('div')
     headerRoot.className = 'dcu-settings-nav-header-root'
 
-    render(React.createElement(SettingsNavHeader), headerRoot)
+    mountReactTree(headerRoot, React.createElement(SettingsNavHeader))
     navHeader.appendChild(headerRoot)
 
     cleanHeader = () => {
-      unmountComponentAtNode(headerRoot)
+      unmountReactTree(headerRoot)
       headerRoot.remove()
       originalChildren.forEach(child => {
         if (child instanceof HTMLElement) child.style.removeProperty('display')

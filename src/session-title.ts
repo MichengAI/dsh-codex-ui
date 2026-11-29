@@ -248,5 +248,6 @@ export function shouldSkipAutoTitle(session: SessionTitleTarget): boolean {
   return session.id.startsWith(AUTOMATION_SESSION_PREFIX)
     || session.id.startsWith(CHANNEL_SESSION_PREFIX)
     || origin === 'subagent'
+    || origin === 'side'
     || (session.header?.parentSession !== undefined && session.header.parentSession !== '')
 }

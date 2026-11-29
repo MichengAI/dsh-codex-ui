@@ -8,11 +8,24 @@ import { expect, test, vi } from 'vitest'
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({ ConnectionIndicator: () => null }))
 const require = createRequire(import.meta.url)
 
+function loadSlotsClient(id: string): unknown {
+  let slotsExports: unknown
+  const code = readFileSync(require.resolve(id), 'utf8')
+  new Function('window', code)({ __ModuleLoader__: { load: ({ factory }: { factory: (req: NodeRequire) => unknown }) => {
+    slotsExports = factory(require)
+  } } })
+  return slotsExports
+}
+
 function officialSettings(): { apply: (ctx: Context) => void } {
   let official: { apply: (ctx: Context) => void } | undefined
   const code = readFileSync(require.resolve('@deepseek-ai/dsh-client-ui-settings-general/client'), 'utf8')
   new Function('window', code)({ __ModuleLoader__: { load: ({ factory }: { factory: (require: (id: string) => unknown) => typeof official }) => {
-    official = factory(id => id === '@deepseek-ai/dsh-client-ui-primitives' ? {} : require(id))
+    official = factory(id => {
+      if (id === '@deepseek-ai/dsh-client-ui-primitives' || id === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
+      if (id === '@deepseek-ai/dsh-client-ui-slots/client') return loadSlotsClient(id)
+      return require(id)
+    })
   } } })
   return official!
 }

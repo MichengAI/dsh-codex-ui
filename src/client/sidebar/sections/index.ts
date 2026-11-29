@@ -14,7 +14,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
 import { createElement } from 'react'
-import { flushSync, render, unmountComponentAtNode } from 'react-dom'
+import { mountReactTree, unmountReactTree } from '../../react-mount.ts'
 import {
   DEFAULT_SECTION_ID,
   PINNED_SECTION_ID,
@@ -1353,7 +1353,7 @@ export function observeWorkspaceSections(
     flyoutExitCleanup = undefined
     if (menuHost !== undefined) {
       // 先在容器上卸载 React 树，再摘掉容器，避免宿主菜单里残留孤儿节点
-      unmountComponentAtNode(menuHost)
+      unmountReactTree(menuHost)
       menuHost.remove()
     }
     assignExpanded = false
@@ -1409,40 +1409,38 @@ export function observeWorkspaceSections(
       document.body.appendChild(container)
     }
     // 同步渲染：定位要量真实尺寸，异步渲染会让第一次量到 null 而丢掉定位
-    flushSync(() => {
-      render(
-        createElement(
-          MenuSurface as never,
-          {
-            role: 'menu',
-            'aria-label': text('sections.menu', '分区'),
-            className: MENU_CLASS,
-            'data-dcu-menu-surface': 'true',
-            ...(parentMenu === null || parentMenu === undefined ? {} : { 'data-flyout': 'true' }),
-          },
-          createElement('div', { className: `${MENU_CLASS}-scroll` },
-            items.map(item =>
-              createElement(
-                MenuItemButton as never,
-                {
-                  key: item.label,
-                  icon: createElement('span', {
-                    style: { display: 'inline-flex' },
-                    dangerouslySetInnerHTML: { __html: item.icon },
-                  }),
-                  onSelect: () => {
-                    closeSectionMenu()
-                    item.onSelect()
-                  },
+    mountReactTree(
+      container,
+      createElement(
+        MenuSurface as never,
+        {
+          role: 'menu',
+          'aria-label': text('sections.menu', '分区'),
+          className: MENU_CLASS,
+          'data-dcu-menu-surface': 'true',
+          ...(parentMenu === null || parentMenu === undefined ? {} : { 'data-flyout': 'true' }),
+        },
+        createElement('div', { className: `${MENU_CLASS}-scroll` },
+          items.map(item =>
+            createElement(
+              MenuItemButton as never,
+              {
+                key: item.label,
+                icon: createElement('span', {
+                  style: { display: 'inline-flex' },
+                  dangerouslySetInnerHTML: { __html: item.icon },
+                }),
+                onSelect: () => {
+                  closeSectionMenu()
+                  item.onSelect()
                 },
-                item.label,
-              ),
+              },
+              item.label,
             ),
           ),
         ),
-        container,
-      )
-    })
+      ),
+    )
 
     // 提升到 top layer：宿主侧边栏/工作区树自己的层级可能高于任何 z-index 数字，
     // 仅靠 z-index 会出现「菜单被侧边栏行文字压住」。popover 进入 top layer 后与 z-index 无关，
@@ -1963,12 +1961,12 @@ export function observeWorkspaceSections(
     let markup = ''
     const host = document.createElement('div')
     try {
-      render(createElement(Component as never, { size, 'aria-hidden': true } as never), host)
+      mountReactTree(host, createElement(Component as never, { size, 'aria-hidden': true } as never))
       markup = host.innerHTML
     } catch {
       markup = ''
     } finally {
-      unmountComponentAtNode(host)
+      unmountReactTree(host)
     }
     iconCache.set(cacheKey, markup)
     return markup

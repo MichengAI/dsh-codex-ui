@@ -1,6 +1,6 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import React, { useEffect, useState, type FC, type ReactNode } from 'react'
-import { render, unmountComponentAtNode } from 'react-dom'
+import { mountReactTree, unmountReactTree } from '../react-mount.ts'
 import { CODEX_UI_API_ENDPOINTS } from '../../business-api.ts'
 import { NS } from '../locales.ts'
 import { extractAriaKeyshortcuts, NewSessionButton, resolveStartSession } from './NewSessionButton.tsx'
@@ -115,7 +115,7 @@ export function observeSidebarNav(ctx: ClientContext): () => void {
   const teardownMount = (): void => {
     if (currentContainer) {
       try {
-        unmountComponentAtNode(currentContainer)
+        unmountReactTree(currentContainer)
       } catch {
         // 忽略 unmount 报错
       }
@@ -197,8 +197,8 @@ export function observeSidebarNav(ctx: ClientContext): () => void {
       sidebarRoot.insertBefore(container, insertBeforeNode)
       currentContainer = container
 
-      // 渲染独立 React 树 (复用宿主 react-dom 静态提供的 render)
-      render(React.createElement(SidebarNav, { ctx }), container)
+      // 渲染独立 React 树 (复用宿主 react-dom/client 提供的 createRoot，兼容 React 18/19)
+      mountReactTree(container, React.createElement(SidebarNav, { ctx }))
 
       // 成功挂载并渲染后标记宿主侧栏根节点
       sidebarRoot.setAttribute(SIDEBAR_ACTIVE_ATTR, 'true')
@@ -206,7 +206,7 @@ export function observeSidebarNav(ctx: ClientContext): () => void {
     } catch {
       // 容错保障：挂载或渲染失败时彻底清理，绝不隐藏宿主原生入口
       try {
-        unmountComponentAtNode(container)
+        unmountReactTree(container)
       } catch {
         // 忽略 unmount 报错
       }

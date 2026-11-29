@@ -15,7 +15,18 @@ it('official sidebar root owns its child declarations and releases them on dispo
     window: { __ModuleLoader__: { load: (module: { factory: typeof factory }) => { factory = module.factory } } },
   })
   expect(factory).toBeDefined()
-  const module = factory!(((id: string) => id === '@deepseek-ai/dsh-client-ui-primitives' ? {} : require(id)) as NodeRequire)
+  const resolveOfficialDep = ((id: string) => {
+    if (id === '@deepseek-ai/dsh-client-ui-primitives' || id === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
+    if (id === '@deepseek-ai/dsh-client-ui-slots/client') {
+      let slotsExports: unknown
+      runInNewContext(readFileSync(require.resolve(id), 'utf8'), {
+        window: { __ModuleLoader__: { load: ({ factory: loadSlots }: { factory: (req: NodeRequire) => unknown }) => { slotsExports = loadSlots(require) } } },
+      })
+      return slotsExports
+    }
+    return require(id)
+  }) as NodeRequire
+  const module = factory!(resolveOfficialDep)
   const registrations: Array<() => void> = []
   const slots = {
     entriesOfSlot: core.entriesOfSlot.bind(core),

@@ -177,7 +177,7 @@ export function AboutSection(props: { t: TranslateNS<typeof NS>; close?: () => v
   const root = useRef<HTMLElement>(null)
   const stateRef = useRef<LoadState>('loading')
   const requestId = useRef(0)
-  const installingRef = useRef<InstallTarget>()
+  const installingRef = useRef<InstallTarget | undefined>(undefined)
   stateRef.current = state
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const load = useCallback(async (signal?: AbortSignal) => {

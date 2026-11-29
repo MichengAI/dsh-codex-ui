@@ -117,10 +117,11 @@ describe('resolveSessionTitleLocale', () => {
 })
 
 describe('shouldSkipAutoTitle', () => {
-  test('跳过定时、频道、子代理和 fork', () => {
+  test('跳过定时、频道、子代理、旁路和 fork', () => {
     expect(shouldSkipAutoTitle({ id: 'dsh-automation-session-1' })).toBe(true)
     expect(shouldSkipAutoTitle({ id: 'im:telegram:dm:1:x' })).toBe(true)
     expect(shouldSkipAutoTitle({ id: 'child', origin: 'subagent' })).toBe(true)
+    expect(shouldSkipAutoTitle({ id: 'child', origin: 'side' })).toBe(true)
     expect(shouldSkipAutoTitle({ id: 'child', header: { parentSession: 'parent' } })).toBe(true)
   })
 
