@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import { act, createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CodexWorkspacePicker, createCreateGate, createPickDirectory } from '../src/client/composer/WorkspacePickerCodex.tsx'
+import { WORKSPACE_PICKER_STYLE } from '../src/client/composer/workspace-picker-style.ts'
 import { zh } from '../src/client/locales.ts'
 
 const { createRoot } = createRequire(import.meta.url)('react-dom/client') as {
@@ -337,6 +338,22 @@ describe('Codex 风格项目选择器', () => {
   it('关闭时不渲染浮层', async () => {
     await mount(pickerProps({ open: false }))
     expect(document.querySelector('[data-dcu-workspace-picker]')).toBeNull()
+  })
+
+  it('浮层具备不低于宿主 Menu portal (1100) 的 z-index，避免在 hero 态被压住', async () => {
+    const style = document.createElement('style')
+    style.textContent = WORKSPACE_PICKER_STYLE
+    document.head.appendChild(style)
+    try {
+      await mount(pickerProps())
+      const panel = document.querySelector<HTMLElement>('[data-dcu-workspace-picker]')!
+      expect(panel).not.toBeNull()
+      const zIndex = Number(getComputedStyle(panel).zIndex)
+      expect(Number.isFinite(zIndex)).toBe(true)
+      expect(zIndex).toBeGreaterThanOrEqual(1100)
+    } finally {
+      style.remove()
+    }
   })
 })
 
