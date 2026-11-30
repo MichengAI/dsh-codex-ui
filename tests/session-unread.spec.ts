@@ -162,10 +162,10 @@ describe('会话未读：0.2.2+ 原生 contextMenus 装配', () => {
     expect(completionUnread.has('s1')).toBe(false)
 
     // 已归档与主视图打开会话过滤，以及通过 sessionStatus 检查的忙碌/等待交互会话过滤
-    expect(nativeRegistrations[0].resolve({ sessionId: 'archived-1' })).toEqual([])
-    expect(nativeRegistrations[0].resolve({ sessionId: 'open-1' })).toEqual([])
-    expect(nativeRegistrations[0].resolve({ sessionId: 'busy-1' })).toEqual([])
-    expect(nativeRegistrations[0].resolve({ sessionId: 'running-1' })).toEqual([])
+    expect(nativeRegistrations[0].resolve({ sessionId: 'archived-1' })).toHaveLength(0)
+    expect(nativeRegistrations[0].resolve({ sessionId: 'open-1' })).toHaveLength(0)
+    expect(nativeRegistrations[0].resolve({ sessionId: 'busy-1' })).toHaveLength(0)
+    expect(nativeRegistrations[0].resolve({ sessionId: 'running-1' })).toHaveLength(0)
 
     stop()
     expect(unregNative).toHaveBeenCalledTimes(1)
@@ -194,7 +194,7 @@ describe('会话未读：0.2.2+ 原生 contextMenus 装配', () => {
     const stop = observeSessionUnread(ctx as never)
     expect(nativeRegistrations).toHaveLength(1)
     // 契约异常时，对任何会话均应返回空数组
-    expect(nativeRegistrations[0].resolve({ sessionId: 's1' })).toEqual([])
+    expect(nativeRegistrations[0].resolve({ sessionId: 's1' })).toHaveLength(0)
     stop()
   })
 
@@ -381,10 +381,10 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
     await root.plugin(LateSessionStatusStub)
 
     const entry = nativeRegistrations[0]
-    expect(entry.observe({ sessionId: 's1' })).toEqual([])
+    expect(entry.observe({ sessionId: 's1' })).toHaveLength(0)
     expect(disposeIcon).toHaveBeenCalledTimes(2)
     // 即使 uiSession 仍带有 completionUnread，纯能力门控仅凭 mark 即让位
-    expect(entry.resolve({ sessionId: 's1' })).toEqual([])
+    expect(entry.resolve({ sessionId: 's1' })).toHaveLength(0)
 
     stop?.()
     expect(unregNative).toHaveBeenCalledTimes(1)
@@ -439,7 +439,7 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
     const entry = nativeRegistrations[0]
     const inputs = entry.observe({ sessionId: 's1' })
     expect(inputs).toHaveLength(2)
-    expect(entry.resolve({ sessionId: 'busy-1' })).toEqual([])
+    expect(entry.resolve({ sessionId: 'busy-1' })).toHaveLength(0)
 
     const items = entry.resolve({ sessionId: 's1' })
     expect(items).toHaveLength(1)
@@ -510,8 +510,8 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
     const entry = nativeRegistrations[0]
     const inputs = entry.observe({ sessionId: 's1' })
     expect(inputs).toHaveLength(2)
-    expect(entry.resolve({ sessionId: 'running-item' })).toEqual([])
-    expect(entry.resolve({ sessionId: 'status-busy' })).toEqual([])
+    expect(entry.resolve({ sessionId: 'running-item' })).toHaveLength(0)
+    expect(entry.resolve({ sessionId: 'status-busy' })).toHaveLength(0)
     expect(entry.resolve({ sessionId: 's1' })).toHaveLength(1)
 
     stop?.()
@@ -559,7 +559,7 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
 
     const stop1 = observeSessionUnread(ctxWithThrowingLocaleAndStatus as never)
     expect(nativeRegistrations).toHaveLength(1)
-    expect(nativeRegistrations[0].observe({ sessionId: 's1' })).toEqual([])
+    expect(nativeRegistrations[0].observe({ sessionId: 's1' })).toHaveLength(0)
     const items = nativeRegistrations[0].resolve({ sessionId: 's1' })
     expect(items).toHaveLength(1)
     expect(items[0].label).toBe('session.markUnread')
@@ -584,8 +584,8 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
       }),
     }
     const stop2 = observeSessionUnread(ctxThrowingUnread as never)
-    expect(nativeRegs2[0].observe({ sessionId: 's1' })).toEqual([])
-    expect(nativeRegs2[0].resolve({ sessionId: 's1' })).toEqual([])
+    expect(nativeRegs2[0].observe({ sessionId: 's1' })).toHaveLength(0)
+    expect(nativeRegs2[0].resolve({ sessionId: 's1' })).toHaveLength(0)
     stop2()
   })
 })
