@@ -237,6 +237,10 @@ test('设置皮肤仅在启用且弹层存在时加载，并在关闭后移除',
   uninstallSettingsSkin(document)
   expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull()
 
+  const macDialogStyle = () => Array.from(document.querySelectorAll('style')).find(style =>
+    style.textContent?.includes('html[data-platform="darwin"] body > [role="presentation"]:not(#root)') &&
+    style.textContent.includes('-webkit-app-region: initial'),
+  )
   const originalFetch = globalThis.fetch
   const panel = document.createElement('div')
   panel.setAttribute('data-shortcut-modal', 'settings')
@@ -252,15 +256,18 @@ test('设置皮肤仅在启用且弹层存在时加载，并在关闭后移除',
     try {
       await checkSettingsSkinEnabled(true)
       expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull()
+      expect(macDialogStyle()).toBeDefined()
       for (let cycle = 0; cycle < 2; cycle++) {
         document.body.append(panel)
         await vi.waitFor(() => expect(document.querySelectorAll(`#${SETTINGS_SKIN_STYLE_ID}`)).toHaveLength(1))
         panel.remove()
         await vi.waitFor(() => expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull())
+        expect(macDialogStyle()).toBeDefined()
       }
     } finally {
       dispose()
     }
+    expect(macDialogStyle()).toBeUndefined()
 
     // 模拟停用态
     globalThis.fetch = vi.fn().mockResolvedValue({
@@ -276,6 +283,7 @@ test('设置皮肤仅在启用且弹层存在时加载，并在关闭后移除',
       document.body.append(panel)
       await checkSettingsSkinEnabled(true)
       expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull()
+      expect(macDialogStyle()).toBeUndefined()
     } finally {
       disposeDisabled()
     }
@@ -284,6 +292,44 @@ test('设置皮肤仅在启用且弹层存在时加载，并在关闭后移除',
     globalThis.fetch = originalFetch
     refreshSettingsSkinCache()
     uninstallSettingsSkin(document)
+  }
+})
+
+test('设置弹层先于导航挂载时仍装饰后续出现和替换的导航', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ enabled: true }),
+  }))
+  refreshSettingsSkinCache()
+  const panel = document.createElement('div')
+  panel.setAttribute('data-shortcut-modal', 'settings')
+  const dispose = observeSettingsSkin()
+  try {
+    document.body.append(panel)
+    await vi.waitFor(() => expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).not.toBeNull())
+
+    panel.innerHTML = '<div class="navTitle">设置</div><nav><div class="navList"><button>通用设置</button></div></nav>'
+    await vi.waitFor(() => {
+      expect(panel.querySelectorAll('input[type="search"]')).toHaveLength(1)
+      expect(panel.querySelector('nav button')?.getAttribute('data-dcu-group')).toBe('personal')
+    })
+
+    const originalNav = panel.querySelector('nav')!
+    const replacement = document.createElement('nav')
+    replacement.innerHTML = '<div class="navList"><button>模型</button></div>'
+    originalNav.replaceWith(replacement)
+    await vi.waitFor(() => {
+      expect(panel.querySelectorAll('input[type="search"]')).toHaveLength(1)
+      expect(replacement.querySelector('button')?.getAttribute('data-dcu-group')).toBe('integrations')
+      expect(originalNav.querySelector('button')?.hasAttribute('data-dcu-group')).toBe(false)
+    })
+    dispose()
+    expect(panel.querySelector('.navTitle')?.textContent).toBe('设置')
+  } finally {
+    dispose()
+    panel.remove()
+    refreshSettingsSkinCache()
+    vi.unstubAllGlobals()
   }
 })
 

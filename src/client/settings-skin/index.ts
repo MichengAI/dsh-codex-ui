@@ -15,6 +15,8 @@ html[data-platform="darwin"] body > [role="presentation"]:not(#root) {
 `
 
 const MOBILE_SETTINGS_QUERY = '(max-width: 767px)'
+const SETTINGS_NAV_TITLE_SELECTOR = ':scope > [class*="navTitle"]'
+const SETTINGS_NAV_LIST_SELECTOR = 'nav [class*="navList"]'
 let warnedHeaderMountFailure = false
 
 export const SETTINGS_SKIN_CSS = `
@@ -1626,8 +1628,8 @@ export function decorateSettingsNav(panelEl: HTMLElement): () => void {
   }
 
   // DSH 0.2.2+ 宿主结构：navTitle 与 nav 为同级兄弟节点，navList 位于 nav 内
-  const navHeader = panelEl.querySelector<HTMLElement>(':scope > [class*="navTitle"]')
-  const navList = panelEl.querySelector<HTMLElement>('nav [class*="navList"]')
+  const navHeader = panelEl.querySelector<HTMLElement>(SETTINGS_NAV_TITLE_SELECTOR)
+  const navList = panelEl.querySelector<HTMLElement>(SETTINGS_NAV_LIST_SELECTOR)
   if (!navList) return () => {}
   const doc = panelEl.ownerDocument
   const phone = doc.defaultView?.matchMedia?.(MOBILE_SETTINGS_QUERY)
@@ -1666,22 +1668,29 @@ export function decorateSettingsNav(panelEl: HTMLElement): () => void {
       unmountReactTree(headerRoot)
     }
     if (headerMounted) {
-      const originalChildren = Array.from(navHeader.childNodes)
-      originalChildren.forEach(child => {
+      const restoreChildren: Array<() => void> = []
+      for (const child of navHeader.childNodes) {
         if (child instanceof HTMLElement) {
+          const display = child.style.display
+          const priority = child.style.getPropertyPriority('display')
           child.style.display = 'none'
-        } else if (child.nodeType === 3) {
-          child.textContent = ''
+          restoreChildren.push(() => {
+            if (child.style.display === 'none') child.style.setProperty('display', display, priority)
+          })
+        } else if (child instanceof Text) {
+          const text = child.data
+          child.data = ''
+          restoreChildren.push(() => {
+            if (child.data === '') child.data = text
+          })
         }
-      })
+      }
       navHeader.appendChild(headerRoot)
 
       cleanHeader = () => {
         unmountReactTree(headerRoot)
         headerRoot.remove()
-        originalChildren.forEach(child => {
-          if (child instanceof HTMLElement) child.style.removeProperty('display')
-        })
+        restoreChildren.forEach(restore => restore())
       }
     }
   }
@@ -1825,20 +1834,27 @@ export function observeSettingsSkin(_ctx?: Context): () => void {
   chromeStyle.textContent = MACOS_DIALOG_CHROME_CSS
   let disposed = false
   let activeModal: HTMLElement | null | undefined
+  let activeNavTitle: HTMLElement | null | undefined
+  let activeNavList: HTMLElement | null | undefined
   let cleanDecorator: (() => void) | undefined
 
   const setModal = (modal: HTMLElement | null): void => {
-    if (activeModal === modal) return
+    const navTitle = modal?.querySelector<HTMLElement>(SETTINGS_NAV_TITLE_SELECTOR)
+    const navList = modal?.querySelector<HTMLElement>(SETTINGS_NAV_LIST_SELECTOR)
+    const modalChanged = activeModal !== modal
+    if (!modalChanged && activeNavTitle === navTitle && activeNavList === navList) return
     cleanDecorator?.()
     cleanDecorator = undefined
     activeModal = modal
+    activeNavTitle = navTitle
+    activeNavList = navList
     if (modal === null) {
       uninstallSettingsSkin(document)
       return
     }
     // 样式先于导航装饰挂载，关闭后释放关系选择器，避免聊天更新仍受其影响。
-    installSettingsSkin(document)
-    cleanDecorator = decorateSettingsNav(modal)
+    if (modalChanged) installSettingsSkin(document)
+    if (navList) cleanDecorator = decorateSettingsNav(modal)
   }
 
   const sync = async (): Promise<void> => {
@@ -1865,7 +1881,13 @@ export function observeSettingsSkin(_ctx?: Context): () => void {
         return
       }
     }
-    if (activeModal && !document.body.contains(activeModal)) setModal(null)
+    if (!activeModal) return
+    if (!document.body.contains(activeModal)) {
+      setModal(null)
+      return
+    }
+    // 宿主可能保留弹层外壳，只补挂或替换其中的导航。
+    if (mutations.some(mutation => activeModal?.contains(mutation.target))) setModal(activeModal)
   })
 
   observer.observe(document.body, { childList: true, subtree: true })
