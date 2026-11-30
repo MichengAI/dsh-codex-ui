@@ -240,3 +240,12 @@ test('样式隔离不退化（Issue #113）：注入样式里每条 header / bub
   expect(bubbleRules.length).toBeGreaterThanOrEqual(1)
   expect(bubbleRules.filter(rule => !rule.includes(':not([role=tooltip])'))).toEqual([])
 })
+
+test('选区高亮收窄不退化（Issue #121）：注入样式里 ::selection 只能挂载到 body，不能匹配整页后代', () => {
+  applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard' })
+  const cssBody = injectedCss().replace(/\/\*[\s\S]*?\*\//g, '')
+  const selectors = Array.from(cssBody.matchAll(/([^{}]+)\{/g)).map(match => match[1]!.trim())
+
+  const selectionRules = selectors.filter(rule => rule.includes('::selection'))
+  expect(selectionRules).toEqual(['html[data-dsh-glass] > body::selection'])
+})

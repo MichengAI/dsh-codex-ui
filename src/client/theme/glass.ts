@@ -42,6 +42,8 @@ const STYLE_TAG_ID = 'dsh-codex-ui-glass-style'
 // 字符串哨兵还可能被追加样式里的同形规则误满足，因此由用例「样式隔离不退化（Issue #113）」
 // 对注入结果做结构不变量断言：整份样式里每条 header / bubble 规则都必须带排除条件，缺一条即红。
 const GLASS_COMPOSER_CSS = GLASS_CSS_TEXT
+  // 高亮伪元素会继承 body 的选中色，无需让长会话里的每个后代都匹配这条规则（Issue #121）。
+  .replaceAll('[data-dsh-glass] ::selection{', 'html[data-dsh-glass] > body::selection{')
   .replaceAll('[data-dsh-glass-float] [data-composer-card]:before', '[data-dsh-glass-float] [data-composer-card] > [data-dcu-glass-composer-surface]')
   .replaceAll('[data-dsh-glass-compat] [data-composer-card]:before', '[data-dsh-glass-compat] [data-composer-card] > [data-dcu-glass-composer-surface]')
   .replaceAll(

@@ -58,13 +58,13 @@ const FIXTURE = `<!doctype html><html><head><meta charset="utf-8"><style>
 </style></head><body>
 <div data-phase="active">
   <header><span>标题</span></header>
-  <div data-composer-card><span>输入</span></div>
+  <div data-composer-card><div contenteditable="true" role="textbox"><span id="selection-editor">输入</span></div></div>
   <div data-dsh-glass-inputbar><div class="dock"><span>统计</span></div></div>
   <div class="lc-pulse-card">
     <header class="lc-pulse-header"><span>编队</span></header>
   </div>
   <div data-conversation-scroll>
-    <div class="msg-bubble"><span>正文气泡</span></div>
+    <div class="msg-bubble"><span>正文气泡</span><code id="selection-code">代码</code></div>
     <div class="msg-bubble" role="tooltip"><span>复制</span></div>
   </div>
 </div>
@@ -106,6 +106,48 @@ try {
     rows.push({ label, actual, ok: predicate(actual) })
     assert.ok(predicate(actual), `${label}：期望 ${expectation}，实际 ${actual}`)
   }
+
+  // Issue #121：只在 body 声明选中色，不能让整页后代参与规则匹配。
+  const selection = await page.evaluate(() => {
+    const { applyGlassSettings } = window.__glass
+    const { body, head } = document
+    const token = '--dsw-alias-brand-primary-new-colorprimary-new-color'
+    const theme = head.appendChild(document.createElement('style'))
+    const swatch = body.appendChild(document.createElement('i'))
+    const targets = [body, document.querySelector('#selection-editor'), document.querySelector('#selection-code')]
+    const colors = () => targets.map(node => getComputedStyle(node, '::selection').backgroundColor)
+    const results = []
+    for (const mode of ['mica', 'compat']) {
+      for (const [dark, native, custom] of [
+        [false, '#3366cc', ''], [true, '#5686fe', ''],
+        [false, '#3366cc', '#a45334'], [true, '#5686fe', '#cba6f7'],
+      ]) {
+        body.toggleAttribute('data-ds-dark-theme', dark)
+        // 宿主把变量声明在 body；自定义主题则用 body 的内联值覆盖。
+        theme.textContent = `body { ${token}: ${native}; }`
+        if (custom) body.style.setProperty(token, custom)
+        else body.style.removeProperty(token)
+        swatch.style.backgroundColor = `color-mix(in srgb, ${custom || native} 35%, transparent)`
+        applyGlassSettings({ enabled: true, mode })
+        results.push({ mode, dark, custom: !!custom, actual: colors(), expected: getComputedStyle(swatch).backgroundColor })
+      }
+    }
+    const selectors = [...document.getElementById('dsh-codex-ui-glass-style').sheet.cssRules]
+      .map(rule => rule.selectorText)
+      .filter(selector => selector?.includes('::selection'))
+    applyGlassSettings({ enabled: false })
+    const off = colors()
+    body.style.removeProperty(token)
+    theme.remove()
+    swatch.remove()
+    return { selectors, results, off }
+  })
+  assert.deepEqual(selection.selectors, ['html[data-dsh-glass] > body::selection'], '玻璃选中样式不得匹配所有后代')
+  for (const { mode, dark, custom, actual, expected } of selection.results) {
+    const label = `${mode}·${custom ? '自定义' : '原生'}${dark ? '深色' : '浅色'}选区`
+    check(label, actual, values => values.every(value => value === expected), expected)
+  }
+  check('关闭玻璃后不再染色', selection.off, values => values.every(value => value === 'rgba(0, 0, 0, 0)'), '透明')
 
   // 1. 云母 + standard(14px)：三处都应等于预设值（12px 下限不改变 14px）
   const micaStandard = await render('mica', 'standard')
