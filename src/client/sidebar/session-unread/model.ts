@@ -22,9 +22,13 @@ export interface SessionUnreadHost {
  */
 export function unreadSetOf(host: SessionUnreadHost | undefined): Set<string> | undefined {
   if (host === undefined) return undefined
-  if (!(host.completionUnread instanceof Set)) return undefined
-  if (typeof host.publishStatus !== 'function') return undefined
-  return host.completionUnread as Set<string>
+  try {
+    if (!(host.completionUnread instanceof Set)) return undefined
+    if (typeof host.publishStatus !== 'function') return undefined
+    return host.completionUnread as Set<string>
+  } catch {
+    return undefined
+  }
 }
 
 /**

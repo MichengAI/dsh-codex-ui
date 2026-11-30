@@ -266,7 +266,7 @@ describe('会话未读：0.2.2+ 原生 contextMenus 装配', () => {
 })
 
 describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (Issue #119)', () => {
-  it('0.2.3+ 宿主将 uiSession.sessionStatus 拆为独立子服务且未注入时，observe 与 resolve 不得抛错', async () => {
+  it('0.2.3+ 宿主提供 uiSession.sessionStatus 子服务且未声明 inject 时，observe 与 resolve 不抛错并让位宿主原生菜单', async () => {
     const root = new Context()
     const nativeRegistrations: any[] = []
     const unregNative = vi.fn()
@@ -279,6 +279,7 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
     class UiSessionStatusStub extends Service {
       readonly getSnapshot = () => new Map([['s1', { running: false, completionUnread: false }]])
       readonly subscribe = vi.fn(() => () => {})
+      readonly mark = vi.fn(async () => {})
       constructor(ctx: Context) {
         super(ctx, 'uiSession.sessionStatus')
       }
@@ -313,10 +314,7 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
     expect(nativeRegistrations).toHaveLength(1)
     const entry = nativeRegistrations[0]
     const inputs = entry.observe({ sessionId: 's1' })
-    expect(Array.isArray(inputs)).toBe(true)
-    for (const input of inputs) {
-      expect(typeof input.subscribe).toBe('function')
-    }
+    expect(inputs).toEqual([])
     expect(entry.resolve({ sessionId: 's1' })).toEqual([])
 
     stop?.()
@@ -383,7 +381,7 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
     stop?.()
   })
 
-  it('混合场景：uiSession 可写但 sessionStatus 子服务未注入时，observe 安全降级且 resolve 仍保留 sessionItem.running 忙碌过滤', async () => {
+  it('混合场景：uiSession 可写且未注入 uiSession.sessionStatus 子服务时，通过 ctx.get 直查或降级均不抛错', async () => {
     const root = new Context()
     const nativeRegistrations: any[] = []
     const completionUnread = new Set<string>()
@@ -397,7 +395,7 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
       }
     }
     class UiSessionStatusStub extends Service {
-      readonly getSnapshot = () => new Map()
+      readonly getSnapshot = () => new Map([['status-busy', { running: true }]])
       readonly subscribe = vi.fn(() => () => {})
       constructor(ctx: Context) {
         super(ctx, 'uiSession.sessionStatus')
@@ -441,10 +439,83 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
 
     const entry = nativeRegistrations[0]
     const inputs = entry.observe({ sessionId: 's1' })
-    expect(inputs).toHaveLength(1)
+    expect(inputs).toHaveLength(2)
     expect(entry.resolve({ sessionId: 'running-item' })).toEqual([])
+    expect(entry.resolve({ sessionId: 'status-busy' })).toEqual([])
     expect(entry.resolve({ sessionId: 's1' })).toHaveLength(1)
 
     stop?.()
+  })
+
+  it('防御边界：locale 缺失/抛错与宿主属性 getter 抛错时，observe、resolve 与 writeSessionUnread 均 fail-closed 不抛错', () => {
+    const throwingHost = {
+      get completionUnread(): unknown {
+        throw new Error('cannot get property "uiSession.completionUnread" without inject')
+      },
+      publishStatus: vi.fn(),
+    } as never
+
+    expect(unreadSetOf(throwingHost)).toBeUndefined()
+    expect(canMarkSession(throwingHost)).toBe(false)
+    expect(writeSessionUnread(throwingHost, 's1', true)).toBe(false)
+
+    const nativeRegistrations: any[] = []
+    const throwingSessionStatusHost = {
+      completionUnread: new Set<string>(),
+      publishStatus: vi.fn(),
+      get sessionStatus(): unknown {
+        throw new Error('cannot get property "uiSession.sessionStatus" without inject')
+      },
+    }
+
+    const ctxWithThrowingLocaleAndStatus = {
+      slots: { inject: vi.fn(), register: vi.fn() },
+      get locale(): unknown {
+        throw new Error('locale getter failed')
+      },
+      get: vi.fn((name: string) => {
+        if (name === 'contextMenus') {
+          return {
+            register: vi.fn((spec: any) => {
+              nativeRegistrations.push(spec)
+              return () => {}
+            }),
+          }
+        }
+        if (name === 'uiSession') return throwingSessionStatusHost
+        return undefined
+      }),
+    }
+
+    const stop1 = observeSessionUnread(ctxWithThrowingLocaleAndStatus as never)
+    expect(nativeRegistrations).toHaveLength(1)
+    expect(nativeRegistrations[0].observe({ sessionId: 's1' })).toEqual([])
+    const items = nativeRegistrations[0].resolve({ sessionId: 's1' })
+    expect(items).toHaveLength(1)
+    expect(items[0].label).toBe('session.markUnread')
+    stop1()
+
+    // locale 无 subscribe 时 observe 跳过 locale，不返回无效项；completionUnread getter 抛错时 resolve 返回 []
+    const nativeRegs2: any[] = []
+    const ctxThrowingUnread = {
+      slots: { inject: vi.fn(), register: vi.fn() },
+      locale: { bind: vi.fn(() => t) },
+      get: vi.fn((name: string) => {
+        if (name === 'contextMenus') {
+          return {
+            register: vi.fn((spec: any) => {
+              nativeRegs2.push(spec)
+              return () => {}
+            }),
+          }
+        }
+        if (name === 'uiSession') return throwingHost
+        return undefined
+      }),
+    }
+    const stop2 = observeSessionUnread(ctxThrowingUnread as never)
+    expect(nativeRegs2[0].observe({ sessionId: 's1' })).toEqual([])
+    expect(nativeRegs2[0].resolve({ sessionId: 's1' })).toEqual([])
+    stop2()
   })
 })

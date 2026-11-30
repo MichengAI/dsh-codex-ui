@@ -42,14 +42,16 @@ interface SlotsLike {
   register: (options: Record<string, unknown>, component: unknown) => () => void
 }
 
-/**
- * 从客户端 Context 惰性读取宿主 `uiSession`。
- */
+/** 宿主 `uiSession.sessionStatus` 状态表最小接口（0.2.2 为普通属性，0.2.3+ 为独立子服务）。 */
 interface SessionStatusObservable {
   getSnapshot?: () => unknown
   subscribe?: (listener: () => void) => () => void
+  mark?: unknown
 }
 
+/**
+ * 从客户端 Context 惰性读取宿主 `uiSession`。
+ */
 function unreadHostOf(ctx: ClientContext): SessionUnreadHost | undefined {
   try {
     const service = (ctx.get?.('uiSession') as unknown) ?? (ctx as unknown as { uiSession?: unknown }).uiSession
@@ -62,17 +64,40 @@ function unreadHostOf(ctx: ClientContext): SessionUnreadHost | undefined {
 
 /**
  * 安全读取宿主 `uiSession.sessionStatus`。
- * 0.2.3+ 宿主将该表拆分为独立 Cordis 子服务 `uiSession.sessionStatus`，未声明 inject 时
- * 直接访问会被 `createTraceable` 代理拦截并抛错；仅在宿主可写且属性可读时返回该数据源。
+ * 优先走 `ctx.get?.('uiSession.sessionStatus')` 直接从 Cordis store 读取（绕过未声明 inject 的代理校验）；
+ * 在 `0.2.2-rc.x` 尚未拆分子服务（且 `uiSession` 本体可写）时回退读取 `uiSession.sessionStatus`。
  */
-function sessionStatusOf(host: SessionUnreadHost | undefined): SessionStatusObservable | undefined {
-  if (!canMarkSession(host)) return undefined
+function sessionStatusOf(
+  ctx: ClientContext,
+  host: SessionUnreadHost | undefined,
+): SessionStatusObservable | undefined {
   try {
-    const status = (host as { sessionStatus?: unknown } | undefined)?.sessionStatus
-    if (status === null || typeof status !== 'object') return undefined
-    return status as SessionStatusObservable
+    const subService = ctx.get?.('uiSession.sessionStatus') as unknown
+    if (subService !== null && typeof subService === 'object') {
+      return subService as SessionStatusObservable
+    }
+    if (!canMarkSession(host)) return undefined
+    const legacy = (host as { sessionStatus?: unknown } | undefined)?.sessionStatus
+    if (legacy === null || typeof legacy !== 'object') return undefined
+    return legacy as SessionStatusObservable
   } catch {
     return undefined
+  }
+}
+
+/**
+ * 宿主是否已进入 `0.2.3+` 原生未读体系（提供带 `mark` 的 `uiSession.sessionStatus` 子服务）。
+ * 自 DSH `0.2.3-alpha.1` 起 `dsh-client-ui-workspace` 已原生注册 `session.read-state`，插件让位以避免菜单项重复。
+ */
+function hasNativeSessionReadState(
+  ctx: ClientContext,
+  host: SessionUnreadHost | undefined,
+): boolean {
+  try {
+    const status = sessionStatusOf(ctx, host)
+    return typeof status?.mark === 'function' && !canMarkSession(host)
+  } catch {
+    return false
   }
 }
 
@@ -103,11 +128,26 @@ function getNativeContextMenuService(
  * @returns 卸载函数（重复调用安全）。
  */
 export function observeSessionUnread(ctx: ClientContext): () => void {
-  const slots = ctx.slots as unknown as SlotsLike | undefined
+  let slots: SlotsLike | undefined
+  try {
+    slots = (ctx.get?.('slots') as SlotsLike | undefined) ?? (ctx as unknown as { slots?: SlotsLike }).slots
+  } catch {}
   let disposed = false
 
-  const markUnread = (sessionId: string): boolean => writeSessionUnread(unreadHostOf(ctx), sessionId, true)
-  const markRead = (sessionId: string): boolean => writeSessionUnread(unreadHostOf(ctx), sessionId, false)
+  const markUnread = (sessionId: string): boolean => {
+    try {
+      return writeSessionUnread(unreadHostOf(ctx), sessionId, true)
+    } catch {
+      return false
+    }
+  }
+  const markRead = (sessionId: string): boolean => {
+    try {
+      return writeSessionUnread(unreadHostOf(ctx), sessionId, false)
+    } catch {
+      return false
+    }
+  }
 
   const nativeContextMenus = getNativeContextMenuService(ctx)
   if (typeof nativeContextMenus?.register !== 'function') {
@@ -146,90 +186,108 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
       target: 'session',
       order: MENU_ORDER,
       observe: () => {
-        const inputs: Array<{ subscribe: (listener: () => void) => () => void }> = []
         try {
-          const locale = ctx.locale as unknown as { subscribe?: (listener: () => void) => () => void } | undefined
-          if (typeof locale?.subscribe === 'function') {
-            inputs.push(locale as { subscribe: (listener: () => void) => () => void })
+          const unreadHost = unreadHostOf(ctx)
+          if (hasNativeSessionReadState(ctx, unreadHost)) return []
+          const inputs: Array<{ subscribe: (listener: () => void) => () => void }> = []
+          try {
+            const locale = ctx.locale as unknown as { subscribe?: (listener: () => void) => () => void } | undefined
+            if (typeof locale?.subscribe === 'function') {
+              inputs.push(locale as { subscribe: (listener: () => void) => () => void })
+            }
+          } catch {}
+          const sessionStatus = sessionStatusOf(ctx, unreadHost)
+          if (typeof sessionStatus?.subscribe === 'function') {
+            inputs.push(sessionStatus as { subscribe: (listener: () => void) => () => void })
           }
-        } catch {}
-        const sessionStatus = sessionStatusOf(unreadHostOf(ctx))
-        if (typeof sessionStatus?.subscribe === 'function') {
-          inputs.push(sessionStatus as { subscribe: (listener: () => void) => () => void })
-        }
-        return inputs
-      },
-      resolve: (target: { sessionId?: string }) => {
-        const sessionId = target?.sessionId
-        if (!sessionId) return []
-
-        const unreadHost = unreadHostOf(ctx)
-        const canWrite = canMarkSession(unreadHost)
-        if (!canWrite) return []
-        const unreadSet = unreadSetOf(unreadHost)
-        const isUnread = unreadSet?.has(sessionId) === true
-
-        // 归档状态检查：已归档会话不渲染
-        let archived = false
-        try {
-          const workspaces = (ctx.get?.('workspaces') as any) ?? (ctx as any).workspaces
-          const snapshot = workspaces?.list?.getSnapshot?.() ?? workspaces?.getSnapshot?.()
-          archived = isSessionArchived(snapshot?.archivedSessionIds, sessionId)
-        } catch {}
-
-        // 忙碌与主视图打开检查
-        let openInMainView = false
-        let busy = false
-        try {
-          const sessions = (ctx.get?.('sessions') as any) ?? (ctx as any).sessions
-          const list = sessions?.list?.getSnapshot?.() ?? sessions?.getSnapshot?.()
-          const sessionItem = list?.byId?.[sessionId] ?? list?.items?.find?.((s: any) => s.id === sessionId)
-          openInMainView = isSessionOpenInMainView(sessionItem)
-
-          const sessionStatus = sessionStatusOf(unreadHost)
-          const statusMap = sessionStatus?.getSnapshot?.() ?? sessionStatus
-          const status =
-            statusMap instanceof Map
-              ? statusMap.get(sessionId)
-              : ((statusMap as Record<string, unknown> | undefined)?.[sessionId] ?? (unreadHost as { statusOf?: (id: string) => unknown } | undefined)?.statusOf?.(sessionId))
-          busy = isSessionBusy(status, sessionItem)
-        } catch {}
-
-        if (
-          !shouldShowSessionUnreadAction({
-            canWrite,
-            isUnread,
-            isArchived: archived,
-            isOpenInMainView: openInMainView,
-            isBusy: busy,
-          })
-        ) {
+          return inputs
+        } catch {
           return []
         }
+      },
+      resolve: (target: { sessionId?: string }) => {
+        try {
+          const sessionId = target?.sessionId
+          if (!sessionId) return []
 
-        const t = ctx.locale?.bind?.(NS) ?? ((k: string) => k)
-        if (isUnread) {
+          const unreadHost = unreadHostOf(ctx)
+          if (hasNativeSessionReadState(ctx, unreadHost)) return []
+          const canWrite = canMarkSession(unreadHost)
+          if (!canWrite) return []
+          const unreadSet = unreadSetOf(unreadHost)
+          const isUnread = unreadSet?.has(sessionId) === true
+
+          // 归档状态检查：已归档会话不渲染
+          let archived = false
+          try {
+            const workspaces = (ctx.get?.('workspaces') as any) ?? (ctx as any).workspaces
+            const snapshot = workspaces?.list?.getSnapshot?.() ?? workspaces?.getSnapshot?.()
+            archived = isSessionArchived(snapshot?.archivedSessionIds, sessionId)
+          } catch {}
+
+          // 忙碌与主视图打开检查
+          let openInMainView = false
+          let busy = false
+          try {
+            const sessions = (ctx.get?.('sessions') as any) ?? (ctx as any).sessions
+            const list = sessions?.list?.getSnapshot?.() ?? sessions?.getSnapshot?.()
+            const sessionItem = list?.byId?.[sessionId] ?? list?.items?.find?.((s: any) => s.id === sessionId)
+            openInMainView = isSessionOpenInMainView(sessionItem)
+
+            const sessionStatus = sessionStatusOf(ctx, unreadHost)
+            const statusMap = sessionStatus?.getSnapshot?.() ?? sessionStatus
+            const status =
+              statusMap instanceof Map
+                ? statusMap.get(sessionId)
+                : ((statusMap as Record<string, unknown> | undefined)?.[sessionId] ?? (unreadHost as { statusOf?: (id: string) => unknown } | undefined)?.statusOf?.(sessionId))
+            busy = isSessionBusy(status, sessionItem)
+          } catch {}
+
+          if (
+            !shouldShowSessionUnreadAction({
+              canWrite,
+              isUnread,
+              isArchived: archived,
+              isOpenInMainView: openInMainView,
+              isBusy: busy,
+            })
+          ) {
+            return []
+          }
+
+          const t = (key: 'session.markRead' | 'session.markUnread'): string => {
+            try {
+              const bound = ctx.locale?.bind?.(NS) as ((k: string) => string) | undefined
+              return bound?.(key) ?? key
+            } catch {
+              return key
+            }
+          }
+          if (isUnread) {
+            return [
+              {
+                id: 'mark-read',
+                label: t('session.markRead'),
+                icon: { key: ICON_READ_KEY },
+                run: () => {
+                  markRead(sessionId)
+                },
+              },
+            ]
+          }
           return [
             {
-              id: 'mark-read',
-              label: t('session.markRead'),
-              icon: { key: ICON_READ_KEY },
+              id: 'mark-unread',
+              label: t('session.markUnread'),
+              icon: { key: ICON_UNREAD_KEY },
               run: () => {
-                markRead(sessionId)
+                markUnread(sessionId)
               },
             },
           ]
+        } catch {
+          return []
         }
-        return [
-          {
-            id: 'mark-unread',
-            label: t('session.markUnread'),
-            icon: { key: ICON_UNREAD_KEY },
-            run: () => {
-              markUnread(sessionId)
-            },
-          },
-        ]
       },
     })
   } catch (error) {
