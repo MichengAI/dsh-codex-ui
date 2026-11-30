@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.4.13] - 2026-11-30
+
+- **Fix Workspace Picker Popover Being Covered on the New Conversation Screen (Issue #122)**:
+  - Fixed an issue where opening the workspace switcher menu on a new conversation screen—especially with welcome recommendation cards visible or third-party skins installed—could leave the menu behind the cards so items could not be scrolled or clicked;
+  - The workspace picker menu now stays above welcome cards and composer controls while keeping the same menu appearance, and confirmed that all other floating plugin menus already stack properly.
+- **Reduce Glass Theme Typing and Long-Session Styling Overhead (Issue #121)**:
+  - Narrowed how the glass theme applies text selection styling so typing and editing in long conversations with thousands of messages no longer triggers unnecessary style recalculation across every conversation element;
+  - Keeps text selection highlight colors consistent across light, dark, and custom themes while noticeably reducing per-keystroke styling cost when glass mode is active.
+- **Prevent Settings Window From Remaining Collapsed When Reopened (PR #120, thanks @ACGNnsj)**:
+  - Fixed an issue where residual closing transition state from the host could cause the full-screen Settings workbench to stay hidden or collapsed upon reopening.
+
 ## [2.4.12] - 2026-11-30
 
 - **Reduce Interface Overhead During Long Sessions and Conversation Switching (Issue #118)**:
