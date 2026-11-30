@@ -67,7 +67,7 @@ const TOKENS = `
 }
 body { margin: 0; }
 .wo_overlay { position: fixed; inset: 0; display: flex; }
-.wo_panel { display: flex; width: 1400px; height: 900px; }
+.wo_panel { display: flex; width: 1400px; height: 900px; transform: scale(0); }
 .wo_nav, .wo_content, .wo_options { display: flex; flex-direction: column; }
 .wo_content { flex: 1 1 auto; min-width: 0; }
 .wo_header { height: 48px; display: flex; }
@@ -143,6 +143,7 @@ try {
         glass,
         panel: {
           width: px(rect(panel).width),
+          transform: cs(panel).transform,
           display: cs(panel).display,
           gridTemplateColumns: cs(panel).gridTemplateColumns,
           background: cs(panel).backgroundColor,
@@ -195,6 +196,7 @@ try {
 
   // ── 1. 扁平 Grid（0.2.2+）──
   const gridDark = await measure('dark')
+  check('Grid·宿主缩放不会隐藏设置面板', gridDark.panel.transform, eq('none'), 'none')
   check('Grid·面板布局为 grid', gridDark.panel.display, eq('grid'), 'grid')
   check(
     'Grid·两列 280px + 1fr',

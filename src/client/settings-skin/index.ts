@@ -41,6 +41,7 @@ body > [role="presentation"]:has(> [data-shortcut-modal="settings"]) {
   box-sizing: border-box !important;
   position: fixed !important;
   inset: 0 !important;
+  transform: none !important;
   width: 100vw !important;
   height: 100vh !important;
   max-width: none !important;
