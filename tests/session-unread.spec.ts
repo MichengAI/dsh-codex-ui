@@ -266,10 +266,10 @@ describe('会话未读：0.2.2+ 原生 contextMenus 装配', () => {
 })
 
 describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (Issue #119)', () => {
-  it('0.2.3+ 宿主提供 uiSession.sessionStatus 子服务且未声明 inject 时，observe 与 resolve 不抛错并让位宿主原生菜单', async () => {
+  it('0.2.3+ 宿主已先启用 uiSession.sessionStatus（带 mark）且未声明 inject 时，跳过注册菜单与图标插槽且不抛错', async () => {
     const root = new Context()
     const nativeRegistrations: any[] = []
-    const unregNative = vi.fn()
+    const iconRegistrations: any[] = []
 
     class UiSessionStub extends Service {
       constructor(ctx: Context) {
@@ -285,7 +285,71 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
       }
     }
 
-    root.provide('slots', { inject: vi.fn(), register: vi.fn(() => () => {}) })
+    root.provide('slots', {
+      inject: vi.fn((_name: string, cb: () => unknown) => cb()),
+      register: vi.fn((opts: any) => {
+        iconRegistrations.push(opts)
+        return () => {}
+      }),
+    })
+    root.provide('locale', { bind: vi.fn(() => t), subscribe: vi.fn(() => () => {}) })
+    root.provide('sessions', { list: { getSnapshot: () => ({ byId: { s1: { id: 's1', running: false } } }) } })
+    root.provide('conversation', {})
+    root.provide('inputTriggers', {})
+    root.provide('layout', {})
+    root.provide('uiWorkspace', {})
+    root.provide('workspaces', { list: { getSnapshot: () => ({ archivedSessionIds: [] }) } })
+    root.provide('remote', {})
+    root.provide('contextMenus', {
+      register: vi.fn((spec: any) => {
+        nativeRegistrations.push(spec)
+        return () => {}
+      }),
+    })
+    await root.plugin(UiSessionStub)
+    await root.plugin(UiSessionStatusStub)
+
+    let stop: (() => void) | undefined
+    await root.plugin({
+      inject: ['slots', 'locale', 'sessions', 'conversation', 'inputTriggers', 'layout', 'uiWorkspace', 'workspaces', 'remote'],
+      apply(ctx: Context) {
+        stop = observeSessionUnread(ctx)
+      },
+    })
+
+    expect(nativeRegistrations).toHaveLength(0)
+    expect(iconRegistrations).toHaveLength(0)
+    stop?.()
+  })
+
+  it('0.2.3+ 晚加载场景（uiSession.sessionStatus 后挂载）与纯能力门控（即使并存 completionUnread）均让位并回收图标插槽', async () => {
+    const root = new Context()
+    const nativeRegistrations: any[] = []
+    const disposeIcon = vi.fn()
+    const unregNative = vi.fn()
+    const completionUnread = new Set<string>()
+    const publishStatus = vi.fn()
+
+    class MixedUiSessionStub extends Service {
+      readonly completionUnread = completionUnread
+      readonly publishStatus = publishStatus
+      constructor(ctx: Context) {
+        super(ctx, 'uiSession')
+      }
+    }
+    class LateSessionStatusStub extends Service {
+      readonly getSnapshot = () => new Map([['s1', { running: false, completionUnread: false }]])
+      readonly subscribe = vi.fn(() => () => {})
+      readonly mark = vi.fn(async () => {})
+      constructor(ctx: Context) {
+        super(ctx, 'uiSession.sessionStatus')
+      }
+    }
+
+    root.provide('slots', {
+      inject: vi.fn((_name: string, cb: () => unknown) => cb()),
+      register: vi.fn(() => disposeIcon),
+    })
     root.provide('locale', { bind: vi.fn(() => t), subscribe: vi.fn(() => () => {}) })
     root.provide('sessions', { list: { getSnapshot: () => ({ byId: { s1: { id: 's1', running: false } } }) } })
     root.provide('conversation', {})
@@ -300,8 +364,7 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
         return unregNative
       }),
     })
-    await root.plugin(UiSessionStub)
-    await root.plugin(UiSessionStatusStub)
+    await root.plugin(MixedUiSessionStub)
 
     let stop: (() => void) | undefined
     await root.plugin({
@@ -311,14 +374,21 @@ describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (I
       },
     })
 
+    // 初始时尚未加载 uiSession.sessionStatus，先完成注册；随后宿主挂载子服务
     expect(nativeRegistrations).toHaveLength(1)
+    expect(disposeIcon).not.toHaveBeenCalled()
+
+    await root.plugin(LateSessionStatusStub)
+
     const entry = nativeRegistrations[0]
-    const inputs = entry.observe({ sessionId: 's1' })
-    expect(inputs).toEqual([])
+    expect(entry.observe({ sessionId: 's1' })).toEqual([])
+    expect(disposeIcon).toHaveBeenCalledTimes(2)
+    // 即使 uiSession 仍带有 completionUnread，纯能力门控仅凭 mark 即让位
     expect(entry.resolve({ sessionId: 's1' })).toEqual([])
 
     stop?.()
     expect(unregNative).toHaveBeenCalledTimes(1)
+    expect(disposeIcon).toHaveBeenCalledTimes(2)
   })
 
   it('0.2.2-rc.x 宿主在 uiSession 本体提供 completionUnread 与 sessionStatus 时，真实 Cordis 下仍正常工作', async () => {

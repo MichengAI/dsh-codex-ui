@@ -94,8 +94,7 @@ function hasNativeSessionReadState(
   host: SessionUnreadHost | undefined,
 ): boolean {
   try {
-    const status = sessionStatusOf(ctx, host)
-    return typeof status?.mark === 'function' && !canMarkSession(host)
+    return typeof sessionStatusOf(ctx, host)?.mark === 'function'
   } catch {
     return false
   }
@@ -153,10 +152,29 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
   if (typeof nativeContextMenus?.register !== 'function') {
     return () => {}
   }
+  if (hasNativeSessionReadState(ctx, unreadHostOf(ctx))) {
+    return () => {}
+  }
 
   // 0.2.2+ 宿主：通过原生 contextMenus 服务注册，order 150 真正插在置顶（100）和重命名（200）之间
   let disposeUnreadIcon: (() => void) | undefined
   let disposeReadIcon: (() => void) | undefined
+  const cleanupIcons = (): void => {
+    if (typeof disposeUnreadIcon === 'function') {
+      const dispose = disposeUnreadIcon
+      disposeUnreadIcon = undefined
+      try {
+        dispose()
+      } catch {}
+    }
+    if (typeof disposeReadIcon === 'function') {
+      const dispose = disposeReadIcon
+      disposeReadIcon = undefined
+      try {
+        dispose()
+      } catch {}
+    }
+  }
 
   if (slots !== undefined && typeof slots.inject === 'function' && typeof slots.register === 'function') {
     try {
@@ -188,7 +206,10 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
       observe: () => {
         try {
           const unreadHost = unreadHostOf(ctx)
-          if (hasNativeSessionReadState(ctx, unreadHost)) return []
+          if (hasNativeSessionReadState(ctx, unreadHost)) {
+            cleanupIcons()
+            return []
+          }
           const inputs: Array<{ subscribe: (listener: () => void) => () => void }> = []
           try {
             const locale = ctx.locale as unknown as { subscribe?: (listener: () => void) => () => void } | undefined
@@ -211,7 +232,10 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
           if (!sessionId) return []
 
           const unreadHost = unreadHostOf(ctx)
-          if (hasNativeSessionReadState(ctx, unreadHost)) return []
+          if (hasNativeSessionReadState(ctx, unreadHost)) {
+            cleanupIcons()
+            return []
+          }
           const canWrite = canMarkSession(unreadHost)
           if (!canWrite) return []
           const unreadSet = unreadSetOf(unreadHost)
@@ -302,15 +326,6 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
         unregNative()
       } catch {}
     }
-    if (typeof disposeUnreadIcon === 'function') {
-      try {
-        disposeUnreadIcon()
-      } catch {}
-    }
-    if (typeof disposeReadIcon === 'function') {
-      try {
-        disposeReadIcon()
-      } catch {}
-    }
+    cleanupIcons()
   }
 }
