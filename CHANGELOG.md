@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.11] - 2026-11-30
+
+- **Fix "Could not complete, please try again" Toast When Opening the Session Row "⋯" Menu (Issue #119)**:
+  - Fixed an issue on DeepSeek Harness `0.2.3-alpha.1` and newer where clicking the "⋯" menu button on a historical conversation row triggered an operation-failed toast (and could prevent the menu from opening in desktop environments);
+  - On DeepSeek Harness `0.2.3+` hosts that already provide a native "Mark as unread / Mark as read" action in the session menu, Codex UI now defers cleanly to the host entry to avoid duplicate menu items, while continuing to provide its own "Mark as unread / Mark as read" action on `0.2.2-rc.x` hosts.
+
 ## [2.4.10] - 2026-11-29
 
 - **Support DeepSeek Harness `0.2.3-alpha.3` While Preserving `0.2.2-rc.1+` Compatibility**:
