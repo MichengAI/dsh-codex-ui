@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.12] - 2026-11-30
+
+- **Reduce Interface Overhead During Long Sessions and Conversation Switching (Issue #118)**:
+  - Apply the full-screen settings appearance only while the Settings modal is open and remove it as soon as Settings closes, avoiding unnecessary page-wide styling overhead during normal chatting and typing;
+  - Release stale conversation layout tracking after switching away from older conversations so repeated session switches do not accumulate unused watchers;
+  - Fix an issue where the Settings search box and category headers could be missing when the navigation list renders or refreshes after the modal opens, and ensure native Settings header labels remain intact when the skin is turned off.
+
 ## [2.4.11] - 2026-11-30
 
 - **Fix "Could not complete, please try again" Toast When Opening the Session Row "⋯" Menu (Issue #119)**:
