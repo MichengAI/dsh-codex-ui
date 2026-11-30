@@ -41,6 +41,7 @@ body > [role="presentation"]:has(> [data-shortcut-modal="settings"]) {
   box-sizing: border-box !important;
   position: fixed !important;
   inset: 0 !important;
+  /* 清除宿主可能施加的缩放或位移动画（如 scale(0)），防止全屏设置工作台被收起隐藏 */
   transform: none !important;
   width: 100vw !important;
   height: 100vh !important;

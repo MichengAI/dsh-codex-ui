@@ -12,7 +12,11 @@ it('客户端不再启用会反复重绘宿主侧栏的 DOM 观察器', () => {
 it('isSubPluginDisabledOnDisk 严格隔离当前 profile，不受其他 profile 污染', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sidebar-safety-'))
   const oldProfile = process.env.DSH_PROFILE
+  const oldProfileDir = process.env.DSH_PROFILE_DIR
   try {
+    // 清除外层可能残留的 DSH_PROFILE_DIR（其解析优先级高于 DSH_PROFILE），避免污染当前隔离用例
+    delete process.env.DSH_PROFILE_DIR
+
     const webPatch = join(dir, 'profiles', 'web')
     const deskPatch = join(dir, 'profiles', 'desktop')
     mkdirSync(webPatch, { recursive: true })
@@ -33,6 +37,11 @@ it('isSubPluginDisabledOnDisk 严格隔离当前 profile，不受其他 profile 
       delete process.env.DSH_PROFILE
     } else {
       process.env.DSH_PROFILE = oldProfile
+    }
+    if (oldProfileDir === undefined) {
+      delete process.env.DSH_PROFILE_DIR
+    } else {
+      process.env.DSH_PROFILE_DIR = oldProfileDir
     }
     rmSync(dir, { recursive: true, force: true })
   }
