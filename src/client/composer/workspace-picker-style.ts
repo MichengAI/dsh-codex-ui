@@ -4,9 +4,11 @@
  * 材质层（半透明底、圆角、backdrop、进出场）由宿主 `MenuSurface` 提供，菜单行由
  * 宿主 `MenuItemButton` 渲染。这里补三件宿主菜单列表本来会做、只挂 `MenuSurface`
  * 会漏掉的事：
- * 1. 浮层堆叠层级：`MenuSurface` 自身只带 `position: relative` 与 `isolation: isolate`，
- *    宿主 `Menu` 是把 `z-index: 1100` 写在外层 `.portal` 上；若不补齐，在 hero 态会被
- *    `.composerHero`（`z-index: 1`）/ 卡片等正层级上下文压住（Issue #122）；
+ * 1. 浮层堆叠层级：`@deepseek-ai/dsh-client-ui-primitives` 的 `MenuSurface.module.css`
+ *    自身只带 `position: relative` 与 `isolation: isolate`，宿主 `Menu.module.css` 是把
+ *    `z-index: 1100` 写在外层 `.portal` 上（高于 `Modal` 的 `1000`、低于 `.submenu` 的 `1101`）；
+ *    若不补齐，在 hero 态会被 `dsh-client-ui-conversation` `ConversationRoot.module.css`
+ *    中的 `.composerHero`（`z-index: 1`）或推荐卡片等正层级上下文压住（Issue #122）；
  * 2. 卡片高度感：宿主 `Menu` 的列表类带 `--dsw-elevation-prominent` 投影与描边环，
  *    并把滚动条 thumb 重绑到 l2 高度色（`--dsh-scrollbar-*`）；缺了这些就是一张平卡片；
  * 3. 压平宿主 `Input` 在表单语境里的描边与 2px 聚焦环——菜单里的搜索行不是表单，

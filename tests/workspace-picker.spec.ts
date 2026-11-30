@@ -348,7 +348,9 @@ describe('Codex 风格项目选择器', () => {
       await mount(pickerProps())
       const panel = document.querySelector<HTMLElement>('[data-dcu-workspace-picker]')!
       expect(panel).not.toBeNull()
-      const zIndex = Number(getComputedStyle(panel).zIndex)
+      const computed = getComputedStyle(panel)
+      expect(computed.position).toBe('fixed')
+      const zIndex = Number(computed.zIndex)
       expect(Number.isFinite(zIndex)).toBe(true)
       expect(zIndex).toBeGreaterThanOrEqual(1100)
     } finally {

@@ -205,6 +205,11 @@ describe('codex-ui-composer sub-plugin', () => {
     })
 
     it('插槽接线防护：以 priority -100 覆盖 conversation.hero.workspace，并真渲染注册到的组件', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ enabled: true, prediction: true }),
+      } as Response)
+
       type Registration = {
         meta: { name: string; priority?: number; locale?: string }
         component?: React.ComponentType<Record<string, never>>
@@ -258,7 +263,15 @@ describe('codex-ui-composer sub-plugin', () => {
               t: (key: string) => key,
             }))
           })
-          expect(document.querySelector('[data-dcu-workspace-picker]')).not.toBeNull()
+          const styleTag = document.getElementById(COMPOSER_ENHANCEMENT_STYLE_ID)
+          expect(styleTag?.textContent).toContain('.dcu-wsp-panel')
+          expect(styleTag?.textContent).toContain('z-index:1100')
+
+          const panel = document.querySelector<HTMLElement>('[data-dcu-workspace-picker]')!
+          expect(panel).not.toBeNull()
+          const computed = getComputedStyle(panel)
+          expect(computed.position).toBe('fixed')
+          expect(Number(computed.zIndex)).toBeGreaterThanOrEqual(1100)
           expect(document.querySelector('[data-dcu-workspace-create]')).not.toBeNull()
         } finally {
           await act(async () => { root.unmount() })
@@ -267,6 +280,7 @@ describe('codex-ui-composer sub-plugin', () => {
       } finally {
         dispose()
       }
+      expect(document.getElementById(COMPOSER_ENHANCEMENT_STYLE_ID)).toBeNull()
     })
 
     it('插槽接线防护：遭遇第三方同 priority -100 冲突时通过安全机制降级至 -101 胜出注册', async () => {
