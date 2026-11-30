@@ -295,6 +295,29 @@ test('设置皮肤仅在启用且弹层存在时加载，并在关闭后移除',
   }
 })
 
+test('observeSettingsSkin 重复初始化时不累积 macOS 拖拽区样式节点', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ enabled: true }),
+  }))
+  refreshSettingsSkinCache()
+  const macDialogStyles = () => Array.from(document.querySelectorAll('style')).filter(style =>
+    style.textContent?.includes('html[data-platform="darwin"] body > [role="presentation"]:not(#root)') &&
+    style.textContent.includes('-webkit-app-region: initial'),
+  )
+  const disposeFirst = observeSettingsSkin()
+  const disposeSecond = observeSettingsSkin()
+  try {
+    await vi.waitFor(() => expect(macDialogStyles()).toHaveLength(1))
+    expect(macDialogStyles()[0]?.id).toBe('dcu-macos-dialog-chrome')
+  } finally {
+    disposeSecond()
+    disposeFirst()
+    refreshSettingsSkinCache()
+    vi.unstubAllGlobals()
+  }
+})
+
 test('设置弹层先于导航挂载时仍装饰后续出现和替换的导航', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true,

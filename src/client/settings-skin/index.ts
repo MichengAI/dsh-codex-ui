@@ -6,6 +6,7 @@ import { getNavSearchQuery, subscribeNavSearch, setSkinEnabledState, SettingsNav
 import { en, zh } from '../locales.ts'
 
 export const SETTINGS_SKIN_STYLE_ID = 'dcu-official-settings-skin'
+const MACOS_DIALOG_CHROME_STYLE_ID = 'dcu-macos-dialog-chrome'
 
 // 其他 macOS 弹窗也需要避开窗口拖拽区，因此此规则随子插件启停。
 const MACOS_DIALOG_CHROME_CSS = `
@@ -1830,18 +1831,33 @@ export function decorateSettingsNav(panelEl: HTMLElement): () => void {
  */
 export function observeSettingsSkin(_ctx?: Context): () => void {
   const modalSelector = '[data-shortcut-modal="settings"]'
-  const chromeStyle = document.createElement('style')
-  chromeStyle.textContent = MACOS_DIALOG_CHROME_CSS
   let disposed = false
   let activeModal: HTMLElement | null | undefined
   let activeNavTitle: HTMLElement | null | undefined
   let activeNavList: HTMLElement | null | undefined
   let cleanDecorator: (() => void) | undefined
 
+  const ensureChromeStyle = (): void => {
+    const existing = document.getElementById(MACOS_DIALOG_CHROME_STYLE_ID)
+    if (existing !== null) {
+      if (existing.textContent !== MACOS_DIALOG_CHROME_CSS) existing.textContent = MACOS_DIALOG_CHROME_CSS
+      return
+    }
+    const style = document.createElement('style')
+    style.id = MACOS_DIALOG_CHROME_STYLE_ID
+    style.textContent = MACOS_DIALOG_CHROME_CSS
+    ;(document.head ?? document.documentElement).appendChild(style)
+  }
+
+  const removeChromeStyle = (): void => {
+    document.getElementById(MACOS_DIALOG_CHROME_STYLE_ID)?.remove()
+  }
+
   const setModal = (modal: HTMLElement | null): void => {
     const navTitle = modal?.querySelector<HTMLElement>(SETTINGS_NAV_TITLE_SELECTOR)
     const navList = modal?.querySelector<HTMLElement>(SETTINGS_NAV_LIST_SELECTOR)
     const modalChanged = activeModal !== modal
+    // 仅在弹层或导航核心节点引用变化时重装，装饰器自身写入不会触发自激循环。
     if (!modalChanged && activeNavTitle === navTitle && activeNavList === navList) return
     cleanDecorator?.()
     cleanDecorator = undefined
@@ -1852,8 +1868,9 @@ export function observeSettingsSkin(_ctx?: Context): () => void {
       uninstallSettingsSkin(document)
       return
     }
-    // 样式先于导航装饰挂载，关闭后释放关系选择器，避免聊天更新仍受其影响。
+    // 宿主设置弹层采用条件挂载（关闭即卸载）；关闭后及时移除样式，避免聊天阶段受全文档 :has() 样式重算影响。
     if (modalChanged) installSettingsSkin(document)
+    // 导航重建时搜索栏 React 树会重挂，但搜索词保存在模块级状态中不会丢失。
     if (navList) cleanDecorator = decorateSettingsNav(modal)
   }
 
@@ -1862,11 +1879,8 @@ export function observeSettingsSkin(_ctx?: Context): () => void {
     const enabled = await checkSettingsSkinEnabled()
     if (disposed) return
     setSkinEnabledState(enabled)
-    if (enabled) {
-      if (!chromeStyle.isConnected) (document.head ?? document.documentElement).appendChild(chromeStyle)
-    } else {
-      chromeStyle.remove()
-    }
+    if (enabled) ensureChromeStyle()
+    else removeChromeStyle()
     setModal(enabled ? document.querySelector<HTMLElement>(modalSelector) : null)
   }
 
@@ -1898,6 +1912,6 @@ export function observeSettingsSkin(_ctx?: Context): () => void {
     observer.disconnect()
     setModal(null)
     setSkinEnabledState(false)
-    chromeStyle.remove()
+    removeChromeStyle()
   }
 }
