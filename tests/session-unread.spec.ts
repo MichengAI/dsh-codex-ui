@@ -1,3 +1,4 @@
+import { Context, Service } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { observeSessionUnread } from '../src/client/sidebar/session-unread/index.tsx'
 import {
@@ -261,5 +262,189 @@ describe('会话未读：0.2.2+ 原生 contextMenus 装配', () => {
         isBusy: false,
       }),
     ).toBe(true)
+  })
+})
+
+describe('会话未读：真实 Cordis 代理与 0.2.3+ 子服务隔离回归 (Issue #119)', () => {
+  it('0.2.3+ 宿主将 uiSession.sessionStatus 拆为独立子服务且未注入时，observe 与 resolve 不得抛错', async () => {
+    const root = new Context()
+    const nativeRegistrations: any[] = []
+    const unregNative = vi.fn()
+
+    class UiSessionStub extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'uiSession')
+      }
+    }
+    class UiSessionStatusStub extends Service {
+      readonly getSnapshot = () => new Map([['s1', { running: false, completionUnread: false }]])
+      readonly subscribe = vi.fn(() => () => {})
+      constructor(ctx: Context) {
+        super(ctx, 'uiSession.sessionStatus')
+      }
+    }
+
+    root.provide('slots', { inject: vi.fn(), register: vi.fn(() => () => {}) })
+    root.provide('locale', { bind: vi.fn(() => t), subscribe: vi.fn(() => () => {}) })
+    root.provide('sessions', { list: { getSnapshot: () => ({ byId: { s1: { id: 's1', running: false } } }) } })
+    root.provide('conversation', {})
+    root.provide('inputTriggers', {})
+    root.provide('layout', {})
+    root.provide('uiWorkspace', {})
+    root.provide('workspaces', { list: { getSnapshot: () => ({ archivedSessionIds: [] }) } })
+    root.provide('remote', {})
+    root.provide('contextMenus', {
+      register: vi.fn((spec: any) => {
+        nativeRegistrations.push(spec)
+        return unregNative
+      }),
+    })
+    await root.plugin(UiSessionStub)
+    await root.plugin(UiSessionStatusStub)
+
+    let stop: (() => void) | undefined
+    await root.plugin({
+      inject: ['slots', 'locale', 'sessions', 'conversation', 'inputTriggers', 'layout', 'uiWorkspace', 'workspaces', 'remote'],
+      apply(ctx: Context) {
+        stop = observeSessionUnread(ctx)
+      },
+    })
+
+    expect(nativeRegistrations).toHaveLength(1)
+    const entry = nativeRegistrations[0]
+    const inputs = entry.observe({ sessionId: 's1' })
+    expect(Array.isArray(inputs)).toBe(true)
+    for (const input of inputs) {
+      expect(typeof input.subscribe).toBe('function')
+    }
+    expect(entry.resolve({ sessionId: 's1' })).toEqual([])
+
+    stop?.()
+    expect(unregNative).toHaveBeenCalledTimes(1)
+  })
+
+  it('0.2.2-rc.x 宿主在 uiSession 本体提供 completionUnread 与 sessionStatus 时，真实 Cordis 下仍正常工作', async () => {
+    const root = new Context()
+    const nativeRegistrations: any[] = []
+    const completionUnread = new Set<string>()
+    const publishStatus = vi.fn()
+    const sessionStatus = {
+      getSnapshot: () => new Map([['busy-1', { running: true }]]),
+      subscribe: vi.fn(() => () => {}),
+    }
+
+    class LegacyUiSessionStub extends Service {
+      readonly completionUnread = completionUnread
+      readonly publishStatus = publishStatus
+      readonly sessionStatus = sessionStatus
+      constructor(ctx: Context) {
+        super(ctx, 'uiSession')
+      }
+    }
+
+    root.provide('slots', { inject: vi.fn(), register: vi.fn(() => () => {}) })
+    root.provide('locale', { bind: vi.fn(() => t), subscribe: vi.fn(() => () => {}) })
+    root.provide('sessions', { list: { getSnapshot: () => ({ byId: { s1: { id: 's1', running: false } } }) } })
+    root.provide('conversation', {})
+    root.provide('inputTriggers', {})
+    root.provide('layout', {})
+    root.provide('uiWorkspace', {})
+    root.provide('workspaces', { list: { getSnapshot: () => ({ archivedSessionIds: [] }) } })
+    root.provide('remote', {})
+    root.provide('contextMenus', {
+      register: vi.fn((spec: any) => {
+        nativeRegistrations.push(spec)
+        return () => {}
+      }),
+    })
+    await root.plugin(LegacyUiSessionStub)
+
+    let stop: (() => void) | undefined
+    await root.plugin({
+      inject: ['slots', 'locale', 'sessions', 'conversation', 'inputTriggers', 'layout', 'uiWorkspace', 'workspaces', 'remote'],
+      apply(ctx: Context) {
+        stop = observeSessionUnread(ctx)
+      },
+    })
+
+    expect(nativeRegistrations).toHaveLength(1)
+    const entry = nativeRegistrations[0]
+    const inputs = entry.observe({ sessionId: 's1' })
+    expect(inputs).toHaveLength(2)
+    expect(entry.resolve({ sessionId: 'busy-1' })).toEqual([])
+
+    const items = entry.resolve({ sessionId: 's1' })
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ id: 'mark-unread', label: '标记为未读' })
+    items[0].run()
+    expect(completionUnread.has('s1')).toBe(true)
+    expect(publishStatus).toHaveBeenCalledTimes(1)
+
+    stop?.()
+  })
+
+  it('混合场景：uiSession 可写但 sessionStatus 子服务未注入时，observe 安全降级且 resolve 仍保留 sessionItem.running 忙碌过滤', async () => {
+    const root = new Context()
+    const nativeRegistrations: any[] = []
+    const completionUnread = new Set<string>()
+    const publishStatus = vi.fn()
+
+    class WritableUiSessionStub extends Service {
+      readonly completionUnread = completionUnread
+      readonly publishStatus = publishStatus
+      constructor(ctx: Context) {
+        super(ctx, 'uiSession')
+      }
+    }
+    class UiSessionStatusStub extends Service {
+      readonly getSnapshot = () => new Map()
+      readonly subscribe = vi.fn(() => () => {})
+      constructor(ctx: Context) {
+        super(ctx, 'uiSession.sessionStatus')
+      }
+    }
+
+    root.provide('slots', { inject: vi.fn(), register: vi.fn(() => () => {}) })
+    root.provide('locale', { bind: vi.fn(() => t), subscribe: vi.fn(() => () => {}) })
+    root.provide('sessions', {
+      list: {
+        getSnapshot: () => ({
+          byId: {
+            s1: { id: 's1', running: false },
+            'running-item': { id: 'running-item', running: true },
+          },
+        }),
+      },
+    })
+    root.provide('conversation', {})
+    root.provide('inputTriggers', {})
+    root.provide('layout', {})
+    root.provide('uiWorkspace', {})
+    root.provide('workspaces', { list: { getSnapshot: () => ({ archivedSessionIds: [] }) } })
+    root.provide('remote', {})
+    root.provide('contextMenus', {
+      register: vi.fn((spec: any) => {
+        nativeRegistrations.push(spec)
+        return () => {}
+      }),
+    })
+    await root.plugin(WritableUiSessionStub)
+    await root.plugin(UiSessionStatusStub)
+
+    let stop: (() => void) | undefined
+    await root.plugin({
+      inject: ['slots', 'locale', 'sessions', 'conversation', 'inputTriggers', 'layout', 'uiWorkspace', 'workspaces', 'remote'],
+      apply(ctx: Context) {
+        stop = observeSessionUnread(ctx)
+      },
+    })
+
+    const entry = nativeRegistrations[0]
+    const inputs = entry.observe({ sessionId: 's1' })
+    expect(inputs).toHaveLength(1)
+    expect(entry.resolve({ sessionId: 'running-item' })).toEqual([])
+    expect(entry.resolve({ sessionId: 's1' })).toHaveLength(1)
+
+    stop?.()
   })
 })

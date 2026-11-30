@@ -45,11 +45,32 @@ interface SlotsLike {
 /**
  * 从客户端 Context 惰性读取宿主 `uiSession`。
  */
+interface SessionStatusObservable {
+  getSnapshot?: () => unknown
+  subscribe?: (listener: () => void) => () => void
+}
+
 function unreadHostOf(ctx: ClientContext): SessionUnreadHost | undefined {
   try {
     const service = (ctx.get?.('uiSession') as unknown) ?? (ctx as unknown as { uiSession?: unknown }).uiSession
     if (service === null || typeof service !== 'object') return undefined
     return service as SessionUnreadHost
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 安全读取宿主 `uiSession.sessionStatus`。
+ * 0.2.3+ 宿主将该表拆分为独立 Cordis 子服务 `uiSession.sessionStatus`，未声明 inject 时
+ * 直接访问会被 `createTraceable` 代理拦截并抛错；仅在宿主可写且属性可读时返回该数据源。
+ */
+function sessionStatusOf(host: SessionUnreadHost | undefined): SessionStatusObservable | undefined {
+  if (!canMarkSession(host)) return undefined
+  try {
+    const status = (host as { sessionStatus?: unknown } | undefined)?.sessionStatus
+    if (status === null || typeof status !== 'object') return undefined
+    return status as SessionStatusObservable
   } catch {
     return undefined
   }
@@ -125,9 +146,18 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
       target: 'session',
       order: MENU_ORDER,
       observe: () => {
-        const uiSession = unreadHostOf(ctx) as any
-        const sessionStatus = uiSession?.sessionStatus
-        return [ctx.locale, ...(sessionStatus?.subscribe ? [sessionStatus] : [])]
+        const inputs: Array<{ subscribe: (listener: () => void) => () => void }> = []
+        try {
+          const locale = ctx.locale as unknown as { subscribe?: (listener: () => void) => () => void } | undefined
+          if (typeof locale?.subscribe === 'function') {
+            inputs.push(locale as { subscribe: (listener: () => void) => () => void })
+          }
+        } catch {}
+        const sessionStatus = sessionStatusOf(unreadHostOf(ctx))
+        if (typeof sessionStatus?.subscribe === 'function') {
+          inputs.push(sessionStatus as { subscribe: (listener: () => void) => () => void })
+        }
+        return inputs
       },
       resolve: (target: { sessionId?: string }) => {
         const sessionId = target?.sessionId
@@ -135,6 +165,7 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
 
         const unreadHost = unreadHostOf(ctx)
         const canWrite = canMarkSession(unreadHost)
+        if (!canWrite) return []
         const unreadSet = unreadSetOf(unreadHost)
         const isUnread = unreadSet?.has(sessionId) === true
 
@@ -155,12 +186,12 @@ export function observeSessionUnread(ctx: ClientContext): () => void {
           const sessionItem = list?.byId?.[sessionId] ?? list?.items?.find?.((s: any) => s.id === sessionId)
           openInMainView = isSessionOpenInMainView(sessionItem)
 
-          const uiSession = unreadHost as any
-          const statusMap = uiSession?.sessionStatus?.getSnapshot?.() ?? uiSession?.sessionStatus
+          const sessionStatus = sessionStatusOf(unreadHost)
+          const statusMap = sessionStatus?.getSnapshot?.() ?? sessionStatus
           const status =
             statusMap instanceof Map
               ? statusMap.get(sessionId)
-              : (statusMap?.[sessionId] ?? uiSession?.statusOf?.(sessionId))
+              : ((statusMap as Record<string, unknown> | undefined)?.[sessionId] ?? (unreadHost as { statusOf?: (id: string) => unknown } | undefined)?.statusOf?.(sessionId))
           busy = isSessionBusy(status, sessionItem)
         } catch {}
 
