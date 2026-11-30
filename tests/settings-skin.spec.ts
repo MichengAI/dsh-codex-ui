@@ -233,11 +233,13 @@ test('子组件启用状态检测 checkSettingsSkinEnabled 支持服务端探测
   }
 })
 
-test('设置皮肤启用门控：observeSettingsSkin 仅在启用时预装样式，停用态绝不抢先注入', async () => {
+test('设置皮肤仅在启用且弹层存在时加载，并在关闭后移除', async () => {
   uninstallSettingsSkin(document)
   expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull()
 
   const originalFetch = globalThis.fetch
+  const panel = document.createElement('div')
+  panel.setAttribute('data-shortcut-modal', 'settings')
   try {
     // 模拟启用态
     globalThis.fetch = vi.fn().mockResolvedValue({
@@ -249,8 +251,13 @@ test('设置皮肤启用门控：observeSettingsSkin 仅在启用时预装样式
     const dispose = observeSettingsSkin()
     try {
       await checkSettingsSkinEnabled(true)
-      installSettingsSkin(document)
-      expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).not.toBeNull()
+      expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull()
+      for (let cycle = 0; cycle < 2; cycle++) {
+        document.body.append(panel)
+        await vi.waitFor(() => expect(document.querySelectorAll(`#${SETTINGS_SKIN_STYLE_ID}`)).toHaveLength(1))
+        panel.remove()
+        await vi.waitFor(() => expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull())
+      }
     } finally {
       dispose()
     }
@@ -266,11 +273,14 @@ test('设置皮肤启用门控：observeSettingsSkin 仅在启用时预装样式
 
     const disposeDisabled = observeSettingsSkin()
     try {
+      document.body.append(panel)
+      await checkSettingsSkinEnabled(true)
       expect(document.getElementById(SETTINGS_SKIN_STYLE_ID)).toBeNull()
     } finally {
       disposeDisabled()
     }
   } finally {
+    panel.remove()
     globalThis.fetch = originalFetch
     refreshSettingsSkinCache()
     uninstallSettingsSkin(document)

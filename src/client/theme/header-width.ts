@@ -53,17 +53,27 @@ export function startGlassHeaderWidthTracker(): () => void {
   const sync = (): void => {
     frame = undefined
     if (disposed) return
+    const currentBodies = new Set<HTMLElement>()
     for (const root of document.querySelectorAll<HTMLElement>(ROOT_SELECTOR)) {
       // 同一会话可能同时挂着多个正文节点（嵌入视图、接管页残留），取实际占据宽度的那个：
       // 隐藏分支上的节点会保留旧宽度，读它就会把顶栏钉在过期值上。
       const bodies = Array.from(root.querySelectorAll<HTMLElement>(BODY_SELECTOR))
-      for (const body of bodies) track(body)
+      for (const body of bodies) {
+        currentBodies.add(body)
+        track(body)
+      }
       const visible = bodies
         .map(body => ({ body, width: body.getBoundingClientRect().width }))
         .sort((left, right) => right.width - left.width)[0]
       const width = visible === undefined ? '' : readContentWidth(visible.body)
       if (width === '') root.style.removeProperty(HEADER_WIDTH)
       else root.style.setProperty(HEADER_WIDTH, width)
+    }
+    // 切换会话后，旧正文即使仍挂在别处，也不再参与当前顶栏的宽度计算。
+    for (const body of observed) {
+      if (currentBodies.has(body)) continue
+      resizeObserver?.unobserve(body)
+      observed.delete(body)
     }
   }
 

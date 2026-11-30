@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startGlassHeaderWidthTracker } from '../src/client/theme/header-width.ts'
 
 /** 搭一个云母浮动会话骨架：顶栏与正文互为兄弟，内容宽度只写在正文上（0.2.3 起的宿主形态）。 */
@@ -53,6 +53,30 @@ describe('浮动顶栏宽度跟随', () => {
     expect(root.style.getPropertyValue('--dcu-chat-content-width')).toBe('')
     stop()
     expect(root.style.getPropertyValue('--dcu-chat-content-width')).toBe('')
+  })
+
+  it('换出正文后解除旧节点的观察，即使宿主仍把它挂在其他位置', async () => {
+    const { root, body } = mountConversation('640px')
+    const observe = vi.fn()
+    const unobserve = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      observe = observe
+      unobserve = unobserve
+      disconnect = vi.fn()
+    })
+    const stop = startGlassHeaderWidthTracker()
+    try {
+      const replacement = body.cloneNode() as HTMLElement
+      replacement.style.setProperty('--dsh-chat-content-width', '920px')
+      body.replaceWith(replacement)
+      document.body.append(body)
+      await vi.waitFor(() => expect(unobserve).toHaveBeenCalledWith(body))
+      expect(observe).toHaveBeenCalledWith(replacement)
+      expect(root.style.getPropertyValue('--dcu-chat-content-width')).toBe('920px')
+    } finally {
+      stop()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('只写插件私有变量，不碰宿主的内容宽度变量', () => {

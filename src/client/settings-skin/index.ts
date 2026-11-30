@@ -7,6 +7,13 @@ import { en, zh } from '../locales.ts'
 
 export const SETTINGS_SKIN_STYLE_ID = 'dcu-official-settings-skin'
 
+// 其他 macOS 弹窗也需要避开窗口拖拽区，因此此规则随子插件启停。
+const MACOS_DIALOG_CHROME_CSS = `
+html[data-platform="darwin"] body > [role="presentation"]:not(#root) {
+  -webkit-app-region: initial;
+}
+`
+
 const MOBILE_SETTINGS_QUERY = '(max-width: 767px)'
 let warnedHeaderMountFailure = false
 
@@ -42,11 +49,6 @@ body > [role="presentation"]:has(> [data-shortcut-modal="settings"]) {
   overflow: hidden !important;
   display: flex !important;
   flex-direction: row !important;
-}
-
-/* 桌面平台窗口标题栏避让：在具有 Windows/macOS 顶栏的环境下平滑下移，绝不遮盖或截断内容与操作区 */
-html[data-platform="darwin"] body > [role="presentation"]:not(#root) {
-  -webkit-app-region: initial;
 }
 
 /* 桌面平台窗口标题栏避让：单点锁定在 [data-shortcut-modal="settings"]，绝无重复，也绝不冲顶 */
@@ -1818,8 +1820,26 @@ export function decorateSettingsNav(panelEl: HTMLElement): () => void {
  * 返回 Disposer，卸载时彻底移除 Observer、装饰器与注入样式
  */
 export function observeSettingsSkin(_ctx?: Context): () => void {
+  const modalSelector = '[data-shortcut-modal="settings"]'
+  const chromeStyle = document.createElement('style')
+  chromeStyle.textContent = MACOS_DIALOG_CHROME_CSS
   let disposed = false
+  let activeModal: HTMLElement | null | undefined
   let cleanDecorator: (() => void) | undefined
+
+  const setModal = (modal: HTMLElement | null): void => {
+    if (activeModal === modal) return
+    cleanDecorator?.()
+    cleanDecorator = undefined
+    activeModal = modal
+    if (modal === null) {
+      uninstallSettingsSkin(document)
+      return
+    }
+    // 样式先于导航装饰挂载，关闭后释放关系选择器，避免聊天更新仍受其影响。
+    installSettingsSkin(document)
+    cleanDecorator = decorateSettingsNav(modal)
+  }
 
   const sync = async (): Promise<void> => {
     if (disposed) return
@@ -1827,61 +1847,35 @@ export function observeSettingsSkin(_ctx?: Context): () => void {
     if (disposed) return
     setSkinEnabledState(enabled)
     if (enabled) {
-      installSettingsSkin(document)
-      const modal = document.querySelector<HTMLElement>('[data-shortcut-modal="settings"]')
-      if (modal) {
-        cleanDecorator?.()
-        cleanDecorator = decorateSettingsNav(modal)
-      }
+      if (!chromeStyle.isConnected) (document.head ?? document.documentElement).appendChild(chromeStyle)
     } else {
-      cleanDecorator?.()
-      cleanDecorator = undefined
-      uninstallSettingsSkin(document)
+      chromeStyle.remove()
     }
-  }
-
-  // 1. 启动时异步同步状态（受启用门控保护，停用态绝不预先注入样式或装饰 DOM）
-  if (typeof document !== 'undefined') {
-    void sync()
+    setModal(enabled ? document.querySelector<HTMLElement>(modalSelector) : null)
   }
 
   const observer = new MutationObserver(mutations => {
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes) {
-        if (node instanceof HTMLElement) {
-          const modal = node.getAttribute('data-shortcut-modal') === 'settings'
-            ? node
-            : node.querySelector<HTMLElement>('[data-shortcut-modal="settings"]')
-          if (modal) {
-            // 严格受启用状态门控：仅在已确认启用时才预装并装饰，停用态绝不提前注入样式
-            if (cachedSkinEnabledResult === true) {
-              installSettingsSkin(document)
-              cleanDecorator?.()
-              cleanDecorator = decorateSettingsNav(modal)
-            }
-            void sync()
-            return
-          }
-        }
-      }
-      for (const node of mutation.removedNodes) {
-        if (node instanceof HTMLElement) {
-          if (node.getAttribute('data-shortcut-modal') === 'settings' || node.querySelector('[data-shortcut-modal="settings"]')) {
-            cleanDecorator?.()
-            cleanDecorator = undefined
-          }
-        }
+        if (!(node instanceof HTMLElement) || !node.isConnected) continue
+        if (!node.matches(modalSelector) && node.querySelector(modalSelector) === null) continue
+        // 已确认启用时在同一轮 DOM 更新中应用皮肤，避免打开弹层时闪回原生布局。
+        if (cachedSkinEnabledResult === true) setModal(document.querySelector<HTMLElement>(modalSelector))
+        void sync()
+        return
       }
     }
+    if (activeModal && !document.body.contains(activeModal)) setModal(null)
   })
 
   observer.observe(document.body, { childList: true, subtree: true })
+  void sync()
 
   return () => {
     disposed = true
     observer.disconnect()
-    cleanDecorator?.()
+    setModal(null)
     setSkinEnabledState(false)
-    uninstallSettingsSkin(document)
+    chromeStyle.remove()
   }
 }
