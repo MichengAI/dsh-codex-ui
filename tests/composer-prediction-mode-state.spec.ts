@@ -243,7 +243,10 @@ describe('composer prediction-state: 三态滑动开关模式管理', () => {
 
     const continuation = render('continue')
     expect(continuation.background).toBe('transparent')
-    expect(continuation.padding).toBe('0 4px 0 3px')
+    expect(continuation.paddingTop).toBe('0px')
+    expect(continuation.paddingRight).toBe('4px')
+    expect(continuation.paddingBottom).toBe('0px')
+    expect(continuation.paddingLeft).toBe('3px')
     expect(continuation.zIndex).toBe(9)
     expect(continuation.maxWidth).toBe(160)
     expect(continuation.boxSizing).toBe('border-box')
@@ -711,5 +714,50 @@ describe('composer: 真实 DOM 下的命令提示避让与 RTL 定位', () => {
     }))
     expect(html).toContain('p:last-child::after')
     expect(html).toContain('content:none !important')
+  })
+
+  it('从 continue 切回 next 重渲染时保留 paddingLeft 且不产生 React 样式冲突警告', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const errors: string[] = []
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation((...args: any[]) => {
+      errors.push(args.map(String).join(' '))
+    })
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => {
+        root.render(renderPredictionGhost({
+          ghost: { mode: 'continue', items: ['the logs'], index: 0, active: false },
+          box: { top: 0, left: 100, maxWidth: 200, height: 20 },
+          current: 'the logs',
+          t: (k: string) => k,
+        }))
+      })
+      await act(async () => {
+        root.render(renderPredictionGhost({
+          ghost: { mode: 'continue', items: ['המשך'], index: 0, active: false },
+          box: { top: 0, right: 100, maxWidth: 200, height: 20, paddingTop: '0px', paddingRight: '3px', paddingBottom: '0px', paddingLeft: '4px', direction: 'rtl' },
+          current: 'המשך',
+          t: (k: string) => k,
+        }))
+      })
+      await act(async () => {
+        root.render(renderPredictionGhost({
+          ghost: { mode: 'next', items: ['next'], index: 0, active: false },
+          box: { top: 0, left: 14, right: 8, height: 20 },
+          current: 'next',
+          t: (k: string) => k,
+        }))
+      })
+      const ghost = container.querySelector('[data-composer-prediction]') as HTMLElement
+      expect(ghost.style.paddingLeft).toBe('2px')
+      expect(errors).toEqual([])
+    } finally {
+      await act(async () => { root.unmount() })
+      container.remove()
+      errorSpy.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 })

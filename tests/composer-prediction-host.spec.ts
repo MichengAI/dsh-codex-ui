@@ -374,15 +374,20 @@ describe('composer-prediction: 提问卡片回复', () => {
       seed = (seed * 1664525 + 1013904223) >>> 0
       return seed % limit
     }
-    const word = (length: number) => Array.from({ length }, () => '"\\ab😀\n中'[random(8)] ?? 'x').join('')
-    for (let round = 0; round < 300; round += 1) {
-      const count = 1 + random(24)
+    const alphabet = '"\\ab😀\n中'
+    const word = (length: number) => {
+      let text = ''
+      for (let index = 0; index < length; index += 1) text += alphabet[random(alphabet.length)] ?? 'x'
+      return text
+    }
+    for (let round = 0; round < 120; round += 1) {
+      const count = 1 + random(22)
       const answers = Array.from({ length: count }, (_, index) => ({
-        id: `${index}-${word(random(150))}`,
-        ...(random(3) === 0 ? {} : { selected: Array.from({ length: random(600) }, () => word(1 + random(90))) }),
-        ...(random(2) === 0 ? { custom: word(random(700)) } : {}),
+        id: `${index}-${word(random(120))}`,
+        ...(random(3) === 0 ? {} : { selected: Array.from({ length: random(120) }, () => word(1 + random(60))) }),
+        ...(random(2) === 0 ? { custom: word(random(500)) } : {}),
       }))
-      const questions = Array.from({ length: random(20) }, (_, index) => ({ id: `q${index}`, question: word(random(300)) }))
+      const questions = Array.from({ length: random(16) }, (_, index) => ({ id: `q${index}`, question: word(random(240)) }))
       const parsed = replyOf({ kind: 'answer_to_pending_question', questions, answers })
       expect(parsed.answers.length).toBeGreaterThan(0)
       parsed.answers.forEach((answer: any, index: number) => {

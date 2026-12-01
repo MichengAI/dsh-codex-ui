@@ -45,7 +45,10 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
       // 原生 placeholder 已由 PREDICTION_PLACEHOLDER_HIDE_CSS 隐藏，幽灵层无需实色底；
       // 实色背景会盖住闪烁的插入光标，让输入框看起来像失焦。
       background: 'transparent',
-      // 与插入光标保留间距，提示文字不与光标重叠。
+      // 与插入光标保留间距，提示文字不与光标重叠；统一拆写内边距避免 React 混用简写导致重渲染丢失。
+      paddingTop: '0px',
+      paddingRight: '0px',
+      paddingBottom: '0px',
       paddingLeft: '2px',
       overflow: 'hidden',
       whiteSpace: 'nowrap',
@@ -60,7 +63,10 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
     const CONTINUE_GHOST_STYLE = {
       ...NEXT_GHOST_STYLE,
       gap: '6px',
-      padding: '0 4px 0 3px',
+      paddingTop: '0px',
+      paddingRight: '4px',
+      paddingBottom: '0px',
+      paddingLeft: '3px',
       borderRadius: '4px',
       // 行内光标续写层级高于整句预测 (zIndex: 9 > 8)
       zIndex: 9,
@@ -315,7 +321,8 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
         left.height === right.height &&
         left.right === right.right &&
         left.maxWidth === right.maxWidth &&
-        left.padding === right.padding &&
+        left.paddingTop === right.paddingTop &&
+        left.paddingBottom === right.paddingBottom &&
         left.paddingLeft === right.paddingLeft &&
         left.paddingRight === right.paddingRight &&
         left.direction === right.direction
@@ -731,7 +738,10 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
                 right: Math.max(0, Math.round(cardRect.right - caret.left)),
                 maxWidth: Math.round(maxWidth),
                 height,
-                padding: '0 3px 0 4px',
+                paddingTop: '0px',
+                paddingRight: '3px',
+                paddingBottom: '0px',
+                paddingLeft: '4px',
                 direction: 'rtl',
               }
             : {
@@ -879,7 +889,7 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
 
 export function renderPredictionGhost(options: {
   ghost: { mode: string; items: string[]; index: number; active: boolean; stream?: string }
-  box: { top?: number; left?: number; right?: number; width?: number; height?: number; maxWidth?: number; padding?: string; paddingLeft?: string; paddingRight?: string; direction?: string }
+  box: { top?: number; left?: number; right?: number; width?: number; height?: number; maxWidth?: number; paddingTop?: string; paddingRight?: string; paddingBottom?: string; paddingLeft?: string; direction?: string }
   current: string
   t: (key: string) => string
   anchor?: React.ReactNode
