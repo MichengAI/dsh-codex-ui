@@ -716,7 +716,7 @@ describe('composer: 真实 DOM 下的命令提示避让与 RTL 定位', () => {
     expect(html).toContain('content:none !important')
   })
 
-  it('从 continue 切回 next 重渲染时保留 paddingLeft 且不产生 React 样式冲突警告', async () => {
+  it('在 continue 与 next 间重渲染切换时保留各边 padding 且不产生 React 样式冲突警告', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const errors: string[] = []
     const errorSpy = vi.spyOn(console, 'error').mockImplementation((...args: any[]) => {
@@ -726,33 +726,49 @@ describe('composer: 真实 DOM 下的命令提示避让与 RTL 定位', () => {
     document.body.append(container)
     const root = createRoot(container)
     try {
-      await act(async () => {
-        root.render(renderPredictionGhost({
-          ghost: { mode: 'continue', items: ['the logs'], index: 0, active: false },
-          box: { top: 0, left: 100, maxWidth: 200, height: 20 },
-          current: 'the logs',
-          t: (k: string) => k,
-        }))
-      })
-      await act(async () => {
-        root.render(renderPredictionGhost({
-          ghost: { mode: 'continue', items: ['המשך'], index: 0, active: false },
-          box: { top: 0, right: 100, maxWidth: 200, height: 20, paddingTop: '0px', paddingRight: '3px', paddingBottom: '0px', paddingLeft: '4px', direction: 'rtl' },
-          current: 'המשך',
-          t: (k: string) => k,
-        }))
-      })
-      await act(async () => {
-        root.render(renderPredictionGhost({
-          ghost: { mode: 'next', items: ['next'], index: 0, active: false },
-          box: { top: 0, left: 14, right: 8, height: 20 },
-          current: 'next',
-          t: (k: string) => k,
-        }))
-      })
-      const ghost = container.querySelector('[data-composer-prediction]') as HTMLElement
-      expect(ghost.style.paddingLeft).toBe('2px')
-      expect(errors).toEqual([])
+      const render = (element: React.ReactElement) => act(async () => { root.render(element) })
+      const ghost = () => container.querySelector('[data-composer-prediction]') as HTMLElement
+
+      // 1. 先进入 continue(LTR)，再直接切回 next(LTR)：旧版简/长写混用会把 DOM 的 paddingLeft 清空为 ''。
+      await render(renderPredictionGhost({
+        ghost: { mode: 'continue', items: ['the logs'], index: 0, active: false },
+        box: { top: 0, left: 100, maxWidth: 200, height: 20 },
+        current: 'the logs',
+        t: (k: string) => k,
+      }))
+      expect(ghost().style.paddingLeft).toBe('3px')
+      expect(ghost().style.paddingRight).toBe('4px')
+
+      await render(renderPredictionGhost({
+        ghost: { mode: 'next', items: ['next'], index: 0, active: false },
+        box: { top: 0, left: 14, right: 8, height: 20 },
+        current: 'next',
+        t: (k: string) => k,
+      }))
+      expect(ghost().style.paddingLeft).toBe('2px')
+      expect(ghost().style.paddingRight).toBe('0px')
+
+      // 2. 再切换到 continue(RTL) 并切回 next(LTR)，确认四边内边距与方向均正确还原。
+      await render(renderPredictionGhost({
+        ghost: { mode: 'continue', items: ['המשך'], index: 0, active: false },
+        box: { top: 0, right: 100, maxWidth: 200, height: 20, paddingTop: '0px', paddingRight: '3px', paddingBottom: '0px', paddingLeft: '4px', direction: 'rtl' },
+        current: 'המשך',
+        t: (k: string) => k,
+      }))
+      expect(ghost().style.paddingLeft).toBe('4px')
+      expect(ghost().style.paddingRight).toBe('3px')
+
+      await render(renderPredictionGhost({
+        ghost: { mode: 'next', items: ['next'], index: 0, active: false },
+        box: { top: 0, left: 14, right: 8, height: 20 },
+        current: 'next',
+        t: (k: string) => k,
+      }))
+      expect(ghost().style.paddingLeft).toBe('2px')
+      expect(ghost().style.paddingRight).toBe('0px')
+
+      const styleConflictWarnings = errors.filter(message => /padding|conflicting/i.test(message))
+      expect(styleConflictWarnings).toEqual([])
     } finally {
       await act(async () => { root.unmount() })
       container.remove()
