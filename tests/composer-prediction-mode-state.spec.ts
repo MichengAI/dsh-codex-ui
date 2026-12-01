@@ -219,4 +219,497 @@ describe('composer prediction-state: 三态滑动开关模式管理', () => {
     expect(continueGhost).toBeDefined()
     expect(continueGhost?.props.style.zIndex).toBe(9)
   })
+
+  it('幽灵提示层使用透明背景并与插入光标留出间距，避免遮挡闪烁光标', () => {
+    const render = (mode: string) => {
+      const element = renderPredictionGhost({
+        ghost: { mode, items: ['建议'], index: 0, active: false },
+        box: { top: 10, left: 20, width: 200, height: 30, maxWidth: 160 },
+        current: '建议',
+        t: (k: string) => k,
+      })
+      const children = createElement('div', null, element.props.children).props.children
+      const ghost = (Array.isArray(children) ? children : [children]).find((child: any) => child?.props?.['data-composer-prediction'])
+      return ghost.props.style
+    }
+
+    const next = render('next')
+    expect(next.background).toBe('transparent')
+    expect(next.paddingLeft).toBe('2px')
+    expect(next.zIndex).toBe(8)
+    // box 的定位与宽度仍然覆盖样式，不被间距方案影响
+    expect(next.left).toBe(20)
+    expect(next.width).toBe(200)
+
+    const continuation = render('continue')
+    expect(continuation.background).toBe('transparent')
+    expect(continuation.padding).toBe('0 4px 0 3px')
+    expect(continuation.zIndex).toBe(9)
+    expect(continuation.maxWidth).toBe(160)
+    expect(continuation.boxSizing).toBe('border-box')
+
+    // 原生 placeholder 仍由独立样式隐藏，不依赖幽灵层实色背景
+    expect(PREDICTION_PLACEHOLDER_HIDE_CSS).toContain('visibility:hidden !important')
+  })
+})
+
+describe('composer: 真实 DOM 下的命令提示避让与 RTL 定位', () => {
+  const CARD = { left: 0, top: 0, width: 400, height: 100 }
+  const rangeProto = Range.prototype as any
+  const originalRangeRect = rangeProto.getBoundingClientRect
+  const originalRangeRects = rangeProto.getClientRects
+
+  interface Harness {
+    card: HTMLElement
+    editor: HTMLElement
+    ghost: () => HTMLElement | null
+    send: (event: { type: string; items?: string[] }) => Promise<void>
+    fetcher: ReturnType<typeof vi.spyOn>
+    refresh: () => Promise<void>
+    insertText: ReturnType<typeof vi.fn>
+    focusEditor: () => void
+    cleanup: () => Promise<void>
+  }
+
+  /** Mount the real overlay in a composer card with a caret at `caretLeft`. */
+  async function mount(options: { mode: 'continue' | 'next'; draft: string; caretLeft?: number; direction?: string; hint?: string; cardDir?: string; emptyCaret?: { left: number; right: number }; lineRects?: { left: number; right: number }[] }): Promise<Harness> {
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({ start: value => { controller = value } })
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(body, {
+      headers: { 'content-type': 'text/event-stream' },
+    }))
+    const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.useFakeTimers()
+
+    const card = document.createElement('div')
+    card.setAttribute('data-composer-card', '')
+    if (options.cardDir !== undefined) card.setAttribute('dir', options.cardDir)
+    card.getBoundingClientRect = () => new DOMRect(CARD.left, CARD.top, CARD.width, CARD.height)
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'true')
+    editor.getBoundingClientRect = () => new DOMRect(0, 0, 300, 30)
+    if (options.direction !== undefined) editor.style.direction = options.direction
+    if (options.hint !== undefined) editor.style.setProperty('--dsh-composer-hint', options.hint)
+    const paragraph = document.createElement('p')
+    paragraph.textContent = options.draft
+    editor.append(paragraph)
+    const slot = document.createElement('div')
+    card.append(editor, slot)
+    document.body.append(card)
+
+    if (options.mode === 'continue') {
+      const selection = window.getSelection() as Selection
+      selection.removeAllRanges()
+      const range = document.createRange()
+      range.setStart(paragraph.firstChild as Text, options.draft.length)
+      range.collapse(true)
+      selection.addRange(range)
+      const empty = options.emptyCaret
+      rangeProto.getBoundingClientRect = function (this: Range) {
+        // 折叠光标矩形为空时，宿主回退到测量前一个字符。
+        if (empty !== undefined) return this.collapsed ? new DOMRect(0, 0, 0, 0) : new DOMRect(empty.left, 10, empty.right - empty.left, 20)
+        return new DOMRect(options.caretLeft ?? 100, 10, 0, 20)
+      }
+      rangeProto.getClientRects = function (this: Range) {
+        if (this.collapsed) return []
+        return (options.lineRects ?? []).map(rect => new DOMRect(rect.left, 10, rect.right - rect.left, 20))
+      }
+    }
+    const insertText = vi.fn(() => true)
+
+    const root = createRoot(slot)
+    const element = createElement(ComposerPredictionOverlay, {
+      sessionId: 'dom-regression',
+      mode: options.mode === 'next' ? 'all' : 'continue',
+      inputActions: { insertText, captureInsertion: () => ({}) },
+      useInput: (select: (state: { draft: string }) => unknown) => select({ draft: options.mode === 'continue' ? options.draft : '' }),
+      t: (key: string) => key,
+    })
+    await act(async () => root.render(element))
+    await act(async () => { await vi.advanceTimersByTimeAsync(650) })
+
+    return {
+      card,
+      editor,
+      ghost: () => card.querySelector('[data-composer-prediction]') as HTMLElement | null,
+      send: async event => {
+        await act(async () => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`)))
+      },
+      fetcher,
+      insertText,
+      // 聚焦会把选区重置到编辑器开头，需把光标放回草稿末尾。
+      focusEditor: () => {
+        editor.tabIndex = 0
+        editor.focus()
+        const selection = window.getSelection() as Selection
+        selection.removeAllRanges()
+        const range = document.createRange()
+        range.setStart(paragraph.firstChild as Text, options.draft.length)
+        range.collapse(true)
+        selection.addRange(range)
+      },
+      // 宿主在草稿之外更新提示变量后，光标移动会触发重新测量。
+      refresh: async () => {
+        await act(async () => {
+          document.dispatchEvent(new Event('selectionchange'))
+          await vi.advanceTimersByTimeAsync(50)
+        })
+      },
+      cleanup: async () => {
+        await act(async () => {
+          root.unmount()
+          controller.close()
+        })
+        card.remove()
+        window.getSelection()?.removeAllRanges()
+        rangeProto.getBoundingClientRect = originalRangeRect
+        rangeProto.getClientRects = originalRangeRects
+        vi.useRealTimers()
+        vi.unstubAllGlobals()
+        visibility.mockRestore()
+        fetcher.mockRestore()
+      },
+    }
+  }
+
+  it('LTR 续写层贴在光标右侧，使用右侧可用宽度与左间距', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100 })
+    try {
+      expect(harness.fetcher).toHaveBeenCalledOnce()
+      await harness.send({ type: 'done', items: ['the logs'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost).not.toBeNull()
+      expect(ghost.style.left).toBe('100px')
+      expect(ghost.style.right).toBe('')
+      expect(ghost.style.maxWidth).toBe('284px')
+      expect(ghost.style.paddingLeft).toBe('3px')
+      expect(ghost.style.paddingRight).toBe('4px')
+      expect(ghost.style.direction).toBe('ltr')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it.each([
+    ['草稿无强方向字符时回退到编辑器 direction: rtl', '12345', 'rtl'],
+    ['草稿末词以 RTL 强字符收尾', 'שלום עולם', undefined],
+    ['RTL 字符后紧跟中性数字标点仍按 RTL 处理', 'שלום42!', undefined],
+  ] as const)('RTL 续写层锚定光标逻辑尾侧：%s', async (_name, draft, direction) => {
+    const harness = await mount({ mode: 'continue', draft, caretLeft: 120, direction })
+    try {
+      expect(harness.fetcher).toHaveBeenCalledOnce()
+      await harness.send({ type: 'done', items: ['המשך'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost).not.toBeNull()
+      // right = cardRect.right - caret.left = 400 - 120；maxWidth = caret.left - cardRect.left - 16
+      expect(ghost.style.right).toBe('280px')
+      expect(ghost.style.left).toBe('')
+      expect(ghost.style.maxWidth).toBe('104px')
+      expect(ghost.style.direction).toBe('rtl')
+      expect(ghost.style.paddingLeft).toBe('4px')
+      expect(ghost.style.paddingRight).toBe('3px')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('以 LTR 强字符收尾的混排草稿仍按 LTR 定位', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'שלום hello', caretLeft: 100 })
+    try {
+      await harness.send({ type: 'done', items: ['world'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost.style.left).toBe('100px')
+      expect(ghost.style.right).toBe('')
+      expect(ghost.style.direction).toBe('ltr')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('RTL 下光标左侧空间不足 48px 时隐藏续写层', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'שלום עולם', caretLeft: 60 })
+    try {
+      await harness.send({ type: 'done', items: ['המשך'] })
+      expect(harness.ghost()).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('next 模式在编辑器 direction: rtl 时把间距让到右侧', async () => {
+    const harness = await mount({ mode: 'next', draft: '', direction: 'rtl' })
+    try {
+      expect(harness.fetcher).toHaveBeenCalledOnce()
+      await harness.send({ type: 'done', items: ['שלום'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost).not.toBeNull()
+      expect(ghost.style.paddingRight).toBe('2px')
+      expect(ghost.style.paddingLeft).toBe('0px')
+      expect(ghost.style.direction).toBe('rtl')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('next 模式在 LTR 下保持左侧 2px 间距', async () => {
+    const harness = await mount({ mode: 'next', draft: '' })
+    try {
+      await harness.send({ type: 'done', items: ['hello'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost.style.paddingLeft).toBe('2px')
+      expect(ghost.style.direction).toBe('ltr')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it.each([
+    ['命令参数提示', '" <task>"'],
+    ['带空白的参数提示', '  "<objective>"  '],
+  ])('续写在 --dsh-composer-hint 非空时不发请求：%s', async (_name, hint) => {
+    const harness = await mount({ mode: 'continue', draft: '/goal fix', caretLeft: 100, hint })
+    try {
+      // `/goal fix` 以 `/` 命令开头但末词不是触发 token，宿主仍显示参数提示。
+      expect(harness.fetcher).not.toHaveBeenCalled()
+      expect(harness.ghost()).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it.each([['none'], ['""'], ["''"], ['']])('空提示值 %j 不影响续写预测', async hint => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100, hint })
+    try {
+      expect(harness.fetcher).toHaveBeenCalledOnce()
+      await harness.send({ type: 'done', items: ['the logs'] })
+      expect(harness.ghost()).not.toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('续写层显示期间宿主出现参数提示时，下一次测量会隐藏它', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100 })
+    try {
+      await harness.send({ type: 'done', items: ['the logs'] })
+      expect(harness.ghost()).not.toBeNull()
+      // 仅属性变化（无 selectionchange）也必须触发重新测量。
+      harness.editor.style.setProperty('--dsh-composer-hint', '" <task>"')
+      await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+      expect(harness.ghost()).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('光标矩形为空时，RTL 前字符回退测量取其左边缘，续写框不覆盖末字', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'שלום עולם', emptyCaret: { left: 100, right: 112 } })
+    try {
+      await harness.send({ type: 'done', items: ['המשך'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost).not.toBeNull()
+      // right = 400 - 100（左边缘），而不是 400 - 112
+      expect(ghost.style.right).toBe('300px')
+      expect(ghost.style.maxWidth).toBe('84px')
+      expect(ghost.style.direction).toBe('rtl')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('光标矩形为空时，LTR 前字符回退测量仍取其右边缘', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', emptyCaret: { left: 100, right: 112 } })
+    try {
+      await harness.send({ type: 'done', items: ['the logs'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost.style.left).toBe('112px')
+      expect(ghost.style.right).toBe('')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('最后一个强方向字符优先于编辑器 direction：LTR 草稿在 rtl 编辑器里仍按 LTR 定位', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100, direction: 'rtl' })
+    try {
+      await harness.send({ type: 'done', items: ['the logs'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost.style.left).toBe('100px')
+      expect(ghost.style.direction).toBe('ltr')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('双向混排：RTL 展开方向已被同行草稿占用时隐藏，不覆盖已有文字', async () => {
+    const draft = 'Please translate שלום'
+    const lineRects = [{ left: 0, right: 80 }, { left: 80, right: 120 }]
+    const blocked = await mount({ mode: 'continue', draft, caretLeft: 80, lineRects })
+    try {
+      await blocked.send({ type: 'done', items: ['עולם'] })
+      expect(blocked.ghost()).toBeNull()
+    } finally {
+      await blocked.cleanup()
+    }
+    // 对照：没有同行文字占位时同一光标位置可以显示。
+    const free = await mount({ mode: 'continue', draft, caretLeft: 80 })
+    try {
+      await free.send({ type: 'done', items: ['עולם'] })
+      expect(free.ghost()).not.toBeNull()
+    } finally {
+      await free.cleanup()
+    }
+  })
+
+  it('LTR 展开方向右侧已有同行草稿时按净空收窄或隐藏', async () => {
+    const tight = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100, lineRects: [{ left: 130, right: 200 }] })
+    try {
+      await tight.send({ type: 'done', items: ['the logs'] })
+      expect(tight.ghost()).toBeNull()
+    } finally {
+      await tight.cleanup()
+    }
+    const roomy = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100, lineRects: [{ left: 220, right: 300 }] })
+    try {
+      await roomy.send({ type: 'done', items: ['the logs'] })
+      const ghost = roomy.ghost() as HTMLElement
+      expect(ghost.style.maxWidth).toBe('104px')
+    } finally {
+      await roomy.cleanup()
+    }
+  })
+
+  it('预测已显示后宿主才激活命令提示：Tab 不接受预测也不被拦截', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100 })
+    try {
+      await harness.send({ type: 'done', items: ['the logs'] })
+      expect(harness.ghost()).not.toBeNull()
+      harness.focusEditor()
+
+      // 观察者回调尚未重新测量时直接按 Tab（提示刚出现的竞态窗口）。
+      harness.editor.style.setProperty('--dsh-composer-hint', '" <task>"')
+      const raced = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+      await act(async () => { harness.editor.dispatchEvent(raced) })
+      expect(raced.defaultPrevented).toBe(false)
+      expect(harness.insertText).not.toHaveBeenCalled()
+      expect(harness.ghost()).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('没有命令提示时 Tab 仍然接受预测', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100 })
+    try {
+      await harness.send({ type: 'done', items: ['the logs'] })
+      harness.focusEditor()
+      const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+      await act(async () => { harness.editor.dispatchEvent(event) })
+      expect(event.defaultPrevented).toBe(true)
+      expect(harness.insertText).toHaveBeenCalledOnce()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('阿拉伯数字（AN）不是强 RTL：abc١٢ 判为 LTR，空光标回退对 ٢ 取右边缘', async () => {
+    const draft = 'abc\u0661\u0662'
+    const visible = await mount({ mode: 'continue', draft, caretLeft: 100 })
+    try {
+      await visible.send({ type: 'done', items: ['def'] })
+      const ghost = visible.ghost() as HTMLElement
+      expect(ghost.style.left).toBe('100px')
+      expect(ghost.style.right).toBe('')
+      expect(ghost.style.direction).toBe('ltr')
+    } finally {
+      await visible.cleanup()
+    }
+
+    const fallback = await mount({ mode: 'continue', draft, emptyCaret: { left: 100, right: 112 } })
+    try {
+      await fallback.send({ type: 'done', items: ['def'] })
+      const ghost = fallback.ghost() as HTMLElement
+      expect(ghost.style.left).toBe('112px')
+      expect(ghost.style.right).toBe('')
+    } finally {
+      await fallback.cleanup()
+    }
+  })
+
+  it('纯阿拉伯数字草稿没有强方向字符，回退到编辑器 direction', async () => {
+    const harness = await mount({ mode: 'continue', draft: '\u0661\u0662\u0663', caretLeft: 120, direction: 'rtl' })
+    try {
+      await harness.send({ type: 'done', items: ['x'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost.style.right).toBe('280px')
+      expect(ghost.style.direction).toBe('rtl')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it.each([
+    ['U+08A0（Arabic Extended-A 字母）', 'abc \u08A0'],
+    ['U+1E900 Adlam 代理对', 'abc \u{1E900}\u{1E901}'],
+    ['显式 RLM', 'abc \u200F'],
+  ])('强 RTL 字符结尾判为 RTL，空光标回退取左边缘：%s', async (_name, draft) => {
+    const harness = await mount({ mode: 'continue', draft, emptyCaret: { left: 100, right: 112 } })
+    try {
+      await harness.send({ type: 'done', items: ['x'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(ghost).not.toBeNull()
+      expect(ghost.style.right).toBe('300px')
+      expect(ghost.style.left).toBe('')
+      expect(ghost.style.direction).toBe('rtl')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('dir=rtl 卡片内的英文续写显式输出 direction: ltr', async () => {
+    const harness = await mount({ mode: 'continue', draft: 'please check', caretLeft: 100, cardDir: 'rtl', direction: 'rtl' })
+    try {
+      await harness.send({ type: 'done', items: ['the logs'] })
+      const ghost = harness.ghost() as HTMLElement
+      expect(harness.card.getAttribute('dir')).toBe('rtl')
+      expect(ghost.style.direction).toBe('ltr')
+      expect(ghost.style.left).toBe('100px')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('renderPredictionGhost 对 next 与 continue 都显式声明方向', () => {
+    const directionOf = (mode: string, box: Record<string, any>) => {
+      const element = renderPredictionGhost({
+        ghost: { mode, items: ['x'], index: 0, active: false },
+        box: { top: 0, height: 20, ...box },
+        current: 'x',
+        t: (k: string) => k,
+      })
+      const children = createElement('div', null, element.props.children).props.children
+      const ghost = (Array.isArray(children) ? children : [children]).find((child: any) => child?.props?.['data-composer-prediction'])
+      return ghost.props.style.direction
+    }
+    expect(directionOf('next', { left: 0, right: 8 })).toBe('ltr')
+    expect(directionOf('continue', { left: 0, maxWidth: 100 })).toBe('ltr')
+    expect(directionOf('next', { left: 0, right: 8, direction: 'rtl' })).toBe('rtl')
+    expect(directionOf('continue', { right: 0, maxWidth: 100, direction: 'rtl' })).toBe('rtl')
+  })
+
+  it('CSS 兜底：预测显示时清除宿主 p:last-child::after 的命令提示内容', () => {
+    expect(PREDICTION_PLACEHOLDER_HIDE_CSS).toContain(
+      '[data-composer-card]:has([data-composer-prediction]) [contenteditable="true"] p:last-child::after,'
+      + '[data-composer-card]:has([data-composer-prediction]) [role="textbox"] p:last-child::after{content:none !important;}',
+    )
+    const html = renderToString(renderPredictionGhost({
+      ghost: { mode: 'continue', items: ['x'], index: 0, active: false },
+      box: { top: 0, left: 0, maxWidth: 200, height: 20 },
+      current: 'x',
+      t: (k: string) => k,
+    }))
+    expect(html).toContain('p:last-child::after')
+    expect(html).toContain('content:none !important')
+  })
 })

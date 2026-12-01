@@ -42,7 +42,11 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
       fontSize: 'inherit',
       lineHeight: 'inherit',
       color: 'var(--dsw-alias-label-caption)',
-      background: 'var(--dsw-specific-input-major)',
+      // 原生 placeholder 已由 PREDICTION_PLACEHOLDER_HIDE_CSS 隐藏，幽灵层无需实色底；
+      // 实色背景会盖住闪烁的插入光标，让输入框看起来像失焦。
+      background: 'transparent',
+      // 与插入光标保留间距，提示文字不与光标重叠。
+      paddingLeft: '2px',
       overflow: 'hidden',
       whiteSpace: 'nowrap',
       pointerEvents: 'none',
@@ -56,7 +60,7 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
     const CONTINUE_GHOST_STYLE = {
       ...NEXT_GHOST_STYLE,
       gap: '6px',
-      padding: '0 4px',
+      padding: '0 4px 0 3px',
       borderRadius: '4px',
       // 行内光标续写层级高于整句预测 (zIndex: 9 > 8)
       zIndex: 9,
@@ -112,6 +116,20 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
       return editor === null ? null : { card, editor }
     }
 
+    const LETTER = /\p{L}/u
+    /** Scripts written right to left. Only their letters are strong: digits and marks are not. */
+    const RTL_SCRIPT = /\p{Script=Arabic}|\p{Script=Hebrew}|\p{Script=Syriac}|\p{Script=Thaana}|\p{Script=Nko}|\p{Script=Samaritan}|\p{Script=Mandaic}|\p{Script=Adlam}|\p{Script=Hanifi_Rohingya}|\p{Script=Yezidi}|\p{Script=Imperial_Aramaic}|\p{Script=Phoenician}|\p{Script=Lydian}|\p{Script=Kharoshthi}|\p{Script=Old_South_Arabian}|\p{Script=Old_North_Arabian}|\p{Script=Manichaean}|\p{Script=Avestan}|\p{Script=Inscriptional_Parthian}|\p{Script=Inscriptional_Pahlavi}|\p{Script=Psalter_Pahlavi}|\p{Script=Old_Turkic}|\p{Script=Old_Hungarian}|\p{Script=Meroitic_Hieroglyphs}|\p{Script=Meroitic_Cursive}|\p{Script=Cypriot}|\p{Script=Mende_Kikakui}/u
+
+    /** Strong right-to-left: a letter of an RTL script, or the right-to-left mark. */
+    function isRtlStrong(character: string): boolean {
+      return character === '\u200F' || (LETTER.test(character) && RTL_SCRIPT.test(character))
+    }
+
+    /** Strong left-to-right: any other letter, or the left-to-right mark. */
+    function isLtrStrong(character: string): boolean {
+      return character === '\u200E' || (LETTER.test(character) && !RTL_SCRIPT.test(character))
+    }
+
     /** The collapsed selection inside the editor, when it is there at all. */
     function readCaret(editor: any): any {
       if (typeof window === 'undefined' || typeof document === 'undefined') return null
@@ -150,12 +168,20 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
       const node = range.startContainer
       const offset = range.startOffset
       if (typeof Node === 'undefined' || node === null || node.nodeType !== Node.TEXT_NODE || offset <= 0) return null
+      // Step back over a whole code point so a surrogate pair is never split.
+      const data = typeof node.data === 'string' ? node.data : ''
+      const start = offset >= 2 && /[\uDC00-\uDFFF]/u.test(data[offset - 1] ?? '') && /[\uD800-\uDBFF]/u.test(data[offset - 2] ?? '')
+        ? offset - 2
+        : offset - 1
       const probe = document.createRange()
-      probe.setStart(node, offset - 1)
+      probe.setStart(node, start)
       probe.setEnd(node, offset)
       const rect = probe.getBoundingClientRect()
       if (rect.width === 0 && rect.height === 0) return null
-      return { left: rect.right, top: rect.top, height: rect.height }
+      // The caret trails the previous character in logical order: that is its right
+      // edge for left-to-right text but its left edge for right-to-left text.
+      const previous = data.slice(start, offset)
+      return { left: isRtlStrong(previous) ? rect.left : rect.right, top: rect.top, height: rect.height }
     }
 
     /** Whether the caret is at the effective end of the draft. */
@@ -172,6 +198,61 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
 
     function collapse(text: string): string {
       return text.replace(/\s+/gu, ' ').trim()
+    }
+
+    /**
+     * The host paints a command's argument hint (e.g. after `/goal `) through a
+     * custom property on the editor's last paragraph. A continuation drawn over it
+     * would collide, so predictions step aside while a hint is showing.
+     */
+    const EMPTY_COMPOSER_HINTS = new Set(['', 'none', '""', "''"])
+
+    function hasComposerHint(editor: any): boolean {
+      try {
+        const value = window.getComputedStyle(editor).getPropertyValue('--dsh-composer-hint').trim()
+        return !EMPTY_COMPOSER_HINTS.has(value)
+      } catch {
+        return false
+      }
+    }
+
+    /**
+     * Whether text typed at the caret flows right-to-left. The last strong
+     * character of the draft decides (digits and punctuation are neutral); only a
+     * draft without any falls back to the editor's own direction.
+     */
+    function isRtlContext(direction: string | undefined, draft: string): boolean {
+      const characters = Array.from(draft.slice(-MAX_DRAFT_CHARS))
+      for (let index = characters.length - 1; index >= 0; index -= 1) {
+        if (isRtlStrong(characters[index])) return true
+        if (isLtrStrong(characters[index])) return false
+      }
+      return direction === 'rtl'
+    }
+
+    /**
+     * Boxes of the draft's text that share the caret's visual line. Bidirectional
+     * text can put earlier words on either side of the caret.
+     */
+    function lineTextRects(editor: any, caret: any): { left: number; right: number }[] {
+      const rects: { left: number; right: number }[] = []
+      try {
+        const middle = caret.top + caret.height / 2
+        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          if ((node as Text).data === '') continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          if (typeof range.getClientRects !== 'function') return rects
+          for (const rect of Array.from(range.getClientRects() as ArrayLike<DOMRect>)) {
+            if (rect.width <= 0 || rect.height <= 0) continue
+            if (rect.top <= middle && middle <= rect.bottom) rects.push({ left: rect.left, right: rect.right })
+          }
+        }
+      } catch {
+        // Without measurable text the card edges remain the only limits.
+      }
+      return rects
     }
 
     /** A half-typed `/command` or `@reference` is not a message continuation. */
@@ -233,7 +314,11 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
         left.left === right.left &&
         left.height === right.height &&
         left.right === right.right &&
-        left.maxWidth === right.maxWidth
+        left.maxWidth === right.maxWidth &&
+        left.padding === right.padding &&
+        left.paddingLeft === right.paddingLeft &&
+        left.paddingRight === right.paddingRight &&
+        left.direction === right.direction
       )
     }
 
@@ -300,7 +385,10 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
     }
 
 const PREDICTION_PLACEHOLDER_HIDE_CSS =
-  '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important;}'
+  '[data-composer-card]:has([data-composer-prediction]) [data-composer-placeholder]{visibility:hidden !important;}' +
+  // 宿主用 p:last-child::after 渲染命令参数提示；预测显示期间不允许它与幽灵层叠在一起。
+  '[data-composer-card]:has([data-composer-prediction]) [contenteditable="true"] p:last-child::after,' +
+  '[data-composer-card]:has([data-composer-prediction]) [role="textbox"] p:last-child::after{content:none !important;}'
 
     export function ComposerPredictionOverlay(props: any) {
       const { sessionId, useSession, useInput, inputActions, enabled = true, mode = 'all', nextEnabled, continueEnabled, t } = props
@@ -493,6 +581,7 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
           const found = elements()
           if (found === null) return
           if (caretAtEnd(found.editor, draft) === null) return
+          if (hasComposerHint(found.editor)) return
           void request('continue', draft.slice(-MAX_DRAFT_CHARS))
         }, TYPE_PAUSE_MS)
         return () => clearTimeout(timer)
@@ -547,11 +636,17 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
           const paddingLeft = Number.parseFloat(computed.paddingLeft)
           const topInset = Number.isFinite(paddingTop) ? paddingTop : EDITOR_INSET_TOP
           const leftInset = Number.isFinite(paddingLeft) ? paddingLeft : EDITOR_INSET_LEFT
-          const next = {
+          const next: Record<string, any> = {
             top: Math.max(0, Math.round(editorRect.top - cardRect.top + topInset)),
             left: Math.max(0, Math.round(editorRect.left - cardRect.left + leftInset)),
             right: Math.max(EDITOR_INSET_RIGHT, Math.round(cardRect.right - editorRect.right + EDITOR_SCROLL_MARGIN)),
             height: Number.isFinite(lineHeight) && lineHeight > 0 ? Math.round(lineHeight) : FALLBACK_LINE_HEIGHT,
+          }
+          if (computed.direction === 'rtl') {
+            // 从右向左书写时，光标在行首右侧：间距让到右侧。
+            next.paddingLeft = '0px'
+            next.paddingRight = '2px'
+            next.direction = 'rtl'
           }
           setBox((previous: any) => (sameBox(previous, next) ? previous : next))
         }
@@ -591,6 +686,10 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
             setBox((previous: any) => (previous === null ? previous : null))
             return
           }
+          if (hasComposerHint(found.editor)) {
+            setBox((previous: any) => (previous === null ? previous : null))
+            return
+          }
           const cardRect = found.card.getBoundingClientRect()
           const computed = window.getComputedStyle(found.editor)
           const lineHeight = Number.parseFloat(computed.lineHeight)
@@ -600,9 +699,22 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
               : Number.isFinite(lineHeight) && lineHeight > 0
                 ? Math.round(lineHeight)
                 : FALLBACK_LINE_HEIGHT
-          const desired = caret.left - cardRect.left
-          const left = Math.max(0, desired)
-          const maxWidth = cardRect.right - (cardRect.left + left) - 16
+          const rtl = isRtlContext(computed.direction, draft)
+          // LTR grows rightwards from the caret; RTL grows leftwards, so the ghost is
+          // pinned by its right edge to the caret and may use the room on its left.
+          const left = Math.max(0, caret.left - cardRect.left)
+          // Room runs out at the card edge or at draft text already on this line.
+          const lineRects = lineTextRects(found.editor, caret)
+          let maxWidth: number
+          if (rtl) {
+            let limit = cardRect.left
+            for (const rect of lineRects) if (rect.right <= caret.left + 1) limit = Math.max(limit, rect.right)
+            maxWidth = caret.left - limit - 16
+          } else {
+            let limit = cardRect.right
+            for (const rect of lineRects) if (rect.left >= caret.left - 1) limit = Math.min(limit, rect.left)
+            maxWidth = limit - (cardRect.left + left) - 16
+          }
           if (maxWidth < 48) {
             setBox((previous: any) => (previous === null ? previous : null))
             return
@@ -613,12 +725,21 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
             setBox((previous: any) => (previous === null ? previous : null))
             return
           }
-          const next = {
-            top: Math.round(top),
-            left: Math.round(left),
-            maxWidth: Math.round(maxWidth),
-            height,
-          }
+          const next: Record<string, any> = rtl
+            ? {
+                top: Math.round(top),
+                right: Math.max(0, Math.round(cardRect.right - caret.left)),
+                maxWidth: Math.round(maxWidth),
+                height,
+                padding: '0 3px 0 4px',
+                direction: 'rtl',
+              }
+            : {
+                top: Math.round(top),
+                left: Math.round(left),
+                maxWidth: Math.round(maxWidth),
+                height,
+              }
           setBox((previous: any) => (sameBox(previous, next) ? previous : next))
         }
         const schedule = () => {
@@ -635,12 +756,22 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
           observer.observe(found.card)
           observer.observe(found.editor)
         }
+        // The host may switch on a command hint (a custom property set through
+        // style or class) after the ghost is already up: re-measure right away.
+        let mutations: MutationObserver | undefined
+        if (found !== null && typeof MutationObserver === 'function') {
+          mutations = new MutationObserver(schedule)
+          const filter = { attributes: true, attributeFilter: ['style', 'class'] }
+          mutations.observe(found.editor, filter)
+          mutations.observe(found.card, filter)
+        }
         return () => {
           if (frame !== 0) cancelAnimationFrame(frame)
           document.removeEventListener('selectionchange', schedule)
           document.removeEventListener('scroll', schedule, true)
           window.removeEventListener('resize', schedule)
           observer?.disconnect()
+          mutations?.disconnect()
         }
       }, [ghost.mode, draft, sessionId, running, hasCandidate])
 
@@ -713,6 +844,13 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
           // its normal focus-traversal behavior.
           if (!inEditor || ghost.active) return
           if (ghost.mode === 'continue' && caretAtEnd(found.editor, draft) === null) return
+          if (ghost.mode === 'continue' && hasComposerHint(found.editor)) {
+            // The host's command hint took the line: withdraw the ghost, leave Tab alone.
+            abortRef.current?.abort()
+            setGhost(NO_GHOST)
+            setBox(null)
+            return
+          }
           event.preventDefault()
           event.stopPropagation()
           acceptRef.current?.()
@@ -741,7 +879,7 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
 
 export function renderPredictionGhost(options: {
   ghost: { mode: string; items: string[]; index: number; active: boolean; stream?: string }
-  box: { top?: number; left?: number; width?: number; height?: number; maxWidth?: number }
+  box: { top?: number; left?: number; right?: number; width?: number; height?: number; maxWidth?: number; padding?: string; paddingLeft?: string; paddingRight?: string; direction?: string }
   current: string
   t: (key: string) => string
   anchor?: React.ReactNode
@@ -757,7 +895,7 @@ export function renderPredictionGhost(options: {
     h('span', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }, ghost.active ? '' : (t('input.prediction.dismiss') || current)),
     h('div',
       {
-        style: { ...style, ...box },
+        style: { ...style, ...box, direction: box.direction === 'rtl' ? 'rtl' : 'ltr' },
         'aria-hidden': 'true',
         'data-composer-prediction': ghost.mode,
         title: current,
