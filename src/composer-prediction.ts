@@ -522,6 +522,212 @@ function extractToolResultText(block: any): string {
   return ''
 }
 
+/** Serialized-length ceiling of one prompt message; also the clip applied in `buildPrompt`. */
+const MAX_MESSAGE_CHARS = 1_500
+/** Room kept free for the optional question titles of a question-card reply. */
+const REPLY_TITLE_RESERVE = 120
+/** Question titles are only added while the whole reply stays within this size. */
+const REPLY_TITLE_LIMIT = 1_450
+/** Smallest serialized size an answer entry is ever squeezed to. */
+const MIN_REPLY_ENTRY_CHARS = 64
+/** Bound on the labels read per answer; far more than can ever fit the budget. */
+const MAX_REPLY_LABELS = 512
+
+/**
+ * A user-role message is human-authored only when it carries no source, a plain
+ * `user` source, or an answered question-card reply. Internal injections
+ * (runtime-context, skill-catalog, agent-instructions, time-context,
+ * compact-checkpoint, user-approval, action-cards, ...) stay out of the prompt.
+ */
+function isHumanUserMessage(message: any): boolean {
+  if (message.role !== 'user') return false
+  const source = message.source
+  if (source === undefined || source === null) return true
+  if (source.kind === 'user') return true
+  return source.kind === 'user-question-reply' && (source.outcome === undefined || source.outcome === 'answered')
+}
+
+/**
+ * Render a human message for the prompt. A question-card reply serializes
+ * `questions` before `answers`, so a long question would push the user's actual
+ * choice out of the clip budget; emit the answers first, keep short question
+ * titles only if they fit, and stay valid JSON within the message limit.
+ * Anything unparseable or unexpected falls back to the raw text.
+ */
+function formatHumanMessageText(message: any, text: string): string {
+  try {
+    if (message?.source?.kind !== 'user-question-reply') return text
+    const parsed = JSON.parse(text)
+    if (parsed === null || typeof parsed !== 'object' || parsed.kind !== 'answer_to_pending_question' || !Array.isArray(parsed.answers)) return text
+
+    const entries: ReplyEntry[] = []
+    for (const answer of parsed.answers) {
+      if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) continue
+      const entry: ReplyEntry = { id: replyPrimitiveText(answer.id, 60) }
+      if (Array.isArray(answer.selected)) {
+        const selected: string[] = []
+        for (const label of answer.selected) {
+          if (selected.length >= MAX_REPLY_LABELS) break
+          const value = replyPrimitiveText(label, 200)
+          if (value !== '') selected.push(value)
+        }
+        entry.selected = selected
+      }
+      if (typeof answer.custom === 'string') entry.custom = clipEscaped(answer.custom, 300)
+      entries.push(entry)
+    }
+    // An identified card with no answers is still a card; only unreadable entries fall back.
+    if (entries.length === 0 && parsed.answers.length > 0) return text
+
+    const wrapper = JSON.stringify({ kind: parsed.kind, answers: [] }).length
+    // Every answer keeps at least a minimal slice, so beyond that many the rest is dropped.
+    const kept = Math.min(entries.length, Math.floor((MAX_MESSAGE_CHARS - wrapper - REPLY_TITLE_RESERVE + 1) / (MIN_REPLY_ENTRY_CHARS + 1)))
+    if (entries.length > kept) entries.length = Math.max(1, kept)
+
+    // Water-filling: shorter answers keep their full size, the rest split what remains evenly.
+    const lengths = entries.map(entry => JSON.stringify(entry).length)
+    let room = MAX_MESSAGE_CHARS - wrapper - REPLY_TITLE_RESERVE - (entries.length - 1)
+    let left = entries.length
+    const caps: number[] = []
+    for (const index of lengths.map((_, position) => position).sort((x, y) => lengths[x] - lengths[y] || x - y)) {
+      const cap = Math.min(lengths[index], Math.max(0, Math.floor(room / left)))
+      caps[index] = cap
+      room -= cap
+      left -= 1
+    }
+
+    const out: { kind: string; answers: ReplyEntry[]; questions?: { id: string; question: string }[] } = {
+      kind: parsed.kind,
+      answers: entries.map((entry, index) => fitReplyEntry(entry, caps[index])),
+    }
+    if (Array.isArray(parsed.questions)) {
+      const titles: { id: string; question: string }[] = []
+      for (const question of parsed.questions) {
+        if (question === null || typeof question !== 'object' || typeof question.question !== 'string') continue
+        titles.push({ id: clipEscaped(replyPrimitiveText(question.id, 60), 24), question: clipEscaped(question.question, 80) })
+        out.questions = titles
+        if (JSON.stringify(out).length > REPLY_TITLE_LIMIT) {
+          titles.pop()
+          if (titles.length === 0) delete out.questions
+          break
+        }
+      }
+    }
+
+    const result = JSON.stringify(out)
+    return result.length <= MAX_MESSAGE_CHARS ? result : text
+  } catch {
+    return text
+  }
+}
+
+interface ReplyEntry {
+  id: string
+  selected?: string[]
+  custom?: string
+}
+
+/** Only strings and primitive scalars are readable; objects are never coerced. */
+function replyPrimitiveText(value: unknown, maximum: number): string {
+  if (typeof value === 'string') return clipEscaped(value, maximum)
+  if (typeof value === 'number' || typeof value === 'boolean') return clipEscaped(String(value), maximum)
+  return ''
+}
+
+/** Characters one code point takes once JSON-escaped (lone surrogates become \uXXXX). */
+function escapedCost(char: string): number {
+  if (char === '"' || char === '\\') return 2
+  const code = char.codePointAt(0) as number
+  if (code === 8 || code === 9 || code === 10 || code === 12 || code === 13) return 2
+  if (code < 0x20 || (code >= 0xd800 && code <= 0xdfff)) return 6
+  return char.length
+}
+
+function escapedLength(value: string): number {
+  let total = 0
+  for (const char of value) total += escapedCost(char)
+  return total
+}
+
+/**
+ * Cut a string to a JSON-escaped length in one pass, marking the cut with an
+ * ellipsis. Stops reading as soon as the limit is exceeded.
+ */
+function clipEscaped(value: string, maximum: number): string {
+  if (maximum <= 0) return ''
+  const room = maximum - 1
+  let used = 0
+  let index = 0
+  let cut = -1
+  for (const char of value) {
+    const cost = escapedCost(char)
+    if (cut < 0 && used + cost > room) cut = index
+    used += cost
+    if (used > maximum) return `${value.slice(0, cut)}…`
+    index += char.length
+  }
+  return value
+}
+
+/**
+ * Trim one answer to a serialized length in a single pass: a long id yields
+ * first, selected labels keep the longest prefix that fits, and custom text is
+ * only dropped when labels already carry the answer. A custom-only answer is
+ * never emptied.
+ */
+function fitReplyEntry(entry: ReplyEntry, cap: number): ReplyEntry {
+  if (JSON.stringify(entry).length <= cap) return entry
+  const hasSelected = entry.selected !== undefined
+  const labels = entry.selected ?? []
+  const id = clipEscaped(entry.id, Math.min(24, Math.max(4, Math.floor(cap * 0.25))))
+  const shell = (withCustom: boolean) => JSON.stringify({
+    id,
+    ...(hasSelected ? { selected: [] } : {}),
+    ...(withCustom ? { custom: '' } : {}),
+  }).length
+
+  let keepCustom = entry.custom !== undefined
+  let room = cap - shell(keepCustom)
+  let reserve = 0
+  if (keepCustom && labels.length > 0) {
+    const need = escapedLength(entry.custom as string)
+    reserve = Math.min(need, Math.floor(Math.max(0, room) * 0.4))
+    if (need > 0 && reserve < Math.min(need, 8)) {
+      keepCustom = false
+      reserve = 0
+      room = cap - shell(false)
+    }
+  }
+
+  const fitted: ReplyEntry = { id }
+  let used = 0
+  if (hasSelected) {
+    const selected: string[] = []
+    const labelRoom = room - reserve
+    for (const label of labels) {
+      const cost = escapedLength(label) + 2 + (selected.length > 0 ? 1 : 0)
+      if (used + cost <= labelRoom) {
+        selected.push(label)
+        used += cost
+        continue
+      }
+      if (selected.length === 0 && labelRoom > 2) {
+        const clipped = clipEscaped(label, labelRoom - 2)
+        selected.push(clipped)
+        used += escapedLength(clipped) + 2
+      }
+      break
+    }
+    fitted.selected = selected
+  }
+  if (keepCustom) {
+    const customRoom = room - used
+    if (labels.length === 0) fitted.custom = clipEscaped(entry.custom as string, Math.max(1, customRoom))
+    else if (customRoom >= 1) fitted.custom = clipEscaped(entry.custom as string, customRoom)
+  }
+  return fitted
+}
+
 /**
  * Render the conversation tail, recent tool activity, and (in continuation
  * mode) the draft as one bounded prompt.
@@ -536,10 +742,10 @@ function buildPrompt(session: any, options: any, mode: string, draft: string) {
     if (message === null || typeof message !== 'object') continue
     const blocks = Array.isArray(message.content) ? message.content : []
 
-    if (message.role === 'user' || message.role === 'assistant') {
+    if (message.role === 'assistant' || isHumanUserMessage(message)) {
       const text = plainText(blocks)
       if (text !== '') {
-        picked.push({ role: message.role, text: clip(text, 1_500) })
+        picked.push({ role: message.role, text: clip(formatHumanMessageText(message, text), MAX_MESSAGE_CHARS) })
       }
       if (message.role === 'assistant' && options.maxToolNotes > 0) {
         for (const block of blocks) {
