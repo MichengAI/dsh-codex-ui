@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.4.14] - 2026-12-02
+
+- **Keep Composer Predictions Focused on Real User Conversation Turns (Issue #124, PR #125, thanks @Alllynnn)**:
+  - Filtered out host-injected internal `user`-role context messages (such as runtime context, skill catalogs, agent instructions, time context, compact checkpoints, user approvals, and action cards) from composer prediction prompts so real user conversation turns are not crowded out and predictions still trigger when internal context sits at the tail of history;
+  - Preserved structured replies submitted through `ask_user_question` cards while prioritizing user `answers` ahead of truncated `questions` within the per-message character budget so choices and custom text are not dropped.
+- **Keep the Blinking Caret Visible Under Composer Ghost Suggestions (Issue #124, PR #125, thanks @Alllynnn)**:
+  - Made the composer prediction ghost overlay transparent with side padding across both next-message and inline continuation modes so the blinking text cursor remains visible instead of being painted over;
+  - Hid prediction ghosts whenever the host shows an inline command argument hint, added RTL and mixed-bidi layout positioning so continuation text does not overlap existing draft characters, and kept side spacing intact when switching between continuation and next-message modes.
+
 ## [2.4.13] - 2026-11-30
 
 - **Fix Workspace Picker Popover Being Covered on the New Conversation Screen (Issue #122)**:
