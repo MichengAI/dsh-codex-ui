@@ -121,6 +121,11 @@ export const GLASS_EXTRA_CSS = `
   -webkit-backdrop-filter: blur(max(var(--dsh-glass-blur, 12px), 12px)) !important;
 }
 
+/* 宿主面板不知道浮动 padding-top:107px；在原 24px 间距上补扣，底部操作不得伸进 composerSeat。 */
+[data-dsh-glass-float] [data-phase=active] [data-session-panel] {
+  max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 131px);
+}
+
 /* 浮动顶栏宽度跟随正文：新宿主（0.2.3 起）把内容宽度注册为不继承、只写在正文节点上，
    顶栏与正文互为兄弟读不到，只能退回按列宽估算的兜底宽度（拖宽输入区时顶栏不变）。
    这里优先读由 header-width 追踪器提升到会话根的绝对宽度，读不到时保持上游兜底不变。
