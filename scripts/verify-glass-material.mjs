@@ -553,18 +553,18 @@ try {
   }
 
   const micaDockedTop = await probeSessionPanel('mica', 'docked', 0, { width: 1264, height: 805 })
-  check('浮动·会话面板(停靠/顶部)距输入框留白 >= 12px', micaDockedTop.gapToSeat, v => v >= 12, '>= 12')
+  check('浮动·会话面板(停靠/顶部)距输入框留白 12..14px', micaDockedTop.gapToSeat, v => v >= 12 && v <= 14, '12..14')
   check('浮动·会话面板(停靠/顶部)位于顶栏下方 >= 12px', micaDockedTop.gapToHeader, v => v >= 12, '>= 12')
   check('浮动·会话面板(停靠/顶部)底部操作可点击命中', micaDockedTop.clearBtnHit, v => v === true, 'true')
   check('浮动·非滚动容器独立面板不被多扣 107px', micaDockedTop.embeddedMaxHeight, v => v === '505px', '505px')
 
   const micaDockedScrolled = await probeSessionPanel('mica', 'docked', 400, { width: 1264, height: 805 })
-  check('浮动·会话面板(停靠/滚动中)距输入框留白 >= 12px', micaDockedScrolled.gapToSeat, v => v >= 12, '>= 12')
+  check('浮动·会话面板(停靠/滚动中)距输入框留白 12..14px', micaDockedScrolled.gapToSeat, v => v >= 12 && v <= 14, '12..14')
   check('浮动·会话面板(停靠/滚动中)位于顶栏下方 >= 12px', micaDockedScrolled.gapToHeader, v => v >= 12, '>= 12')
   check('浮动·会话面板(停靠/滚动中)底部操作可点击命中', micaDockedScrolled.clearBtnHit, v => v === true, 'true')
 
   const micaOverlay = await probeSessionPanel('mica', 'overlay', 0, { width: 900, height: 700 })
-  check('浮动·会话面板(浮层)距输入框留白 >= 12px', micaOverlay.gapToSeat, v => v >= 12, '>= 12')
+  check('浮动·会话面板(浮层)距输入框留白 12..14px', micaOverlay.gapToSeat, v => v >= 12 && v <= 14, '12..14')
   check('浮动·会话面板(浮层)底部操作可点击命中', micaOverlay.clearBtnHit, v => v === true, 'true')
 
   const compatDocked = await probeSessionPanel('compat', 'docked', 0, { width: 1264, height: 805 })

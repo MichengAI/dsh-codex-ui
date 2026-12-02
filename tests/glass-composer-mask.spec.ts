@@ -66,9 +66,16 @@ test('滚动容器绝不允许挂 mask-image（会成为 backdrop root 让云母
   expect(GLASS_EXTRA_CSS).not.toMatch(
     /\[data-conversation-scroll\][^{]*\{[^}]*mask-image/,
   )
-  expect(GLASS_EXTRA_CSS).not.toMatch(
-    /\[data-dsh-glass-float\]\s+\[data-phase=active\]\s+\[data-conversation-scroll\]\s*(?:,|\{)/,
+  const cssBody = GLASS_EXTRA_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+  const selectors = Array.from(cssBody.matchAll(/([^{}]+)\{/g)).flatMap(match =>
+    match[1]!
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean),
   )
+  expect(
+    selectors.filter(s => /\[data-conversation-scroll\](?:\[[^\]]*\]|[:.][^\s,{]*)*$/.test(s)),
+  ).toEqual([])
   // 2. 顶栏自身保留磨砂下限，从顶栏背后穿过的正文才会被化开
   expect(GLASS_EXTRA_CSS).toContain(
     '[data-dsh-glass-float] [data-phase] header:not([class*="headerBlank"])',
@@ -252,6 +259,7 @@ test('选区高亮收窄不退化（Issue #121）：注入样式里 ::selection 
   expect(selectionRules).toEqual(['html[data-dsh-glass] > body::selection'])
 })
 
+// 真实浏览器下与 composerSeat 的几何留白及点击命中测试见 scripts/verify-glass-material.mjs
 test('云母浮动模式会话面板扣除滚动区顶部补偿，且仅限定在浮动滚动容器内', () => {
   applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard' })
   const cssBody = injectedCss().replace(/\/\*[\s\S]*?\*\//g, '')
