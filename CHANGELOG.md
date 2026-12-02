@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.15] - 2026-12-02
+
+- **Keep Floating Session Panel Actions Reachable in Mica Mode (PR #126, thanks @ACGNnsj)**:
+  - Fixed an issue in floating Mica glass mode where opening a session panel (such as the background tasks panel) during an active conversation could extend behind the composer bar, clipping the last rows and making bottom actions such as Collapse unreachable;
+  - Scoped the floating session panel height inside the active conversation area so its bottom edge rests cleanly above the composer with clear spacing while keeping tiled mode and standalone panels at their original sizing.
+
 ## [2.4.14] - 2026-12-02
 
 - **Keep Composer Predictions Focused on Real User Conversation Turns (Issue #124, PR #125, thanks @Alllynnn)**:
