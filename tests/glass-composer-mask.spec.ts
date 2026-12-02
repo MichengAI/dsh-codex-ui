@@ -249,3 +249,15 @@ test('选区高亮收窄不退化（Issue #121）：注入样式里 ::selection 
   const selectionRules = selectors.filter(rule => rule.includes('::selection'))
   expect(selectionRules).toEqual(['html[data-dsh-glass] > body::selection'])
 })
+
+test('云母浮动模式会话面板扣除顶部补偿，底部操作不得进入 composerSeat', () => {
+  const selector = '[data-dsh-glass-float] [data-phase=active] [data-session-panel]'
+  const rule = `${selector} {
+  max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 131px);
+}`
+  expect(GLASS_EXTRA_CSS).toContain(rule)
+
+  // 活体回归样本：803px 滚动区、200px 输入区、面板顶 121px、输入区顶 605px。
+  // 官方 24px 间距之外再扣除浮动 padding-top 的 107px，面板底边应在输入区上方 12px。
+  expect(121 + 803 - 200 - 131).toBe(605 - 12)
+})
