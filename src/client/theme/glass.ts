@@ -121,8 +121,8 @@ export const GLASS_EXTRA_CSS = `
   -webkit-backdrop-filter: blur(max(var(--dsh-glass-blur, 12px), 12px)) !important;
 }
 
-/* 宿主面板不知道浮动 padding-top:107px；在原 24px 间距上补扣，底部操作不得伸进 composerSeat。 */
-[data-dsh-glass-float] [data-phase=active] [data-session-panel] {
+/* 宿主面板不知道浮动滚动区 padding-top:107px；仅在加了该内边距的滚动容器内补扣，避免底部操作伸进 composerSeat 或误伤独立容器内的面板。 */
+[data-dsh-glass-float] [data-phase=active] [data-conversation-scroll] [data-session-panel] {
   max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 131px);
 }
 

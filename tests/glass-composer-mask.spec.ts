@@ -66,7 +66,9 @@ test('滚动容器绝不允许挂 mask-image（会成为 backdrop root 让云母
   expect(GLASS_EXTRA_CSS).not.toMatch(
     /\[data-conversation-scroll\][^{]*\{[^}]*mask-image/,
   )
-  expect(GLASS_EXTRA_CSS).not.toContain('[data-dsh-glass-float] [data-phase=active] [data-conversation-scroll]')
+  expect(GLASS_EXTRA_CSS).not.toMatch(
+    /\[data-dsh-glass-float\]\s+\[data-phase=active\]\s+\[data-conversation-scroll\]\s*(?:,|\{)/,
+  )
   // 2. 顶栏自身保留磨砂下限，从顶栏背后穿过的正文才会被化开
   expect(GLASS_EXTRA_CSS).toContain(
     '[data-dsh-glass-float] [data-phase] header:not([class*="headerBlank"])',
@@ -250,14 +252,14 @@ test('选区高亮收窄不退化（Issue #121）：注入样式里 ::selection 
   expect(selectionRules).toEqual(['html[data-dsh-glass] > body::selection'])
 })
 
-test('云母浮动模式会话面板扣除顶部补偿，底部操作不得进入 composerSeat', () => {
-  const selector = '[data-dsh-glass-float] [data-phase=active] [data-session-panel]'
-  const rule = `${selector} {
-  max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 131px);
-}`
-  expect(GLASS_EXTRA_CSS).toContain(rule)
+test('云母浮动模式会话面板扣除滚动区顶部补偿，且仅限定在浮动滚动容器内', () => {
+  applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard' })
+  const cssBody = injectedCss().replace(/\/\*[\s\S]*?\*\//g, '')
+  const selectors = Array.from(cssBody.matchAll(/([^{}]+)\{/g)).map(match => match[1]!.trim())
+  const panelRuleSelector = '[data-dsh-glass-float] [data-phase=active] [data-conversation-scroll] [data-session-panel]'
 
-  // 活体回归样本：803px 滚动区、200px 输入区、面板顶 121px、输入区顶 605px。
-  // 官方 24px 间距之外再扣除浮动 padding-top 的 107px，面板底边应在输入区上方 12px。
-  expect(121 + 803 - 200 - 131).toBe(605 - 12)
+  expect(selectors).toContain(panelRuleSelector)
+  expect(GLASS_EXTRA_CSS).toContain(
+    `${panelRuleSelector} {\n  max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 131px);\n}`,
+  )
 })

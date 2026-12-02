@@ -464,6 +464,126 @@ try {
   check('浮动·注销后不残留变量', follow.cleaned, v => v === '', '空')
   await widthPage.close()
 
+  /**
+   * PR #126（云母浮动会话面板高度）：浮动模式给 [data-conversation-scroll] 加了 padding-top: 107px，
+   * 会话面板必须在输入框上方留出 12px 间隙且底部操作可直接命中，同时不误伤 compat 与非滚动容器面板。
+   */
+  const panelPage = await browser.newPage({ viewport: { width: 1264, height: 805 } })
+  await panelPage.route('http://glass-session-panel.test/', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><html><head><meta charset="utf-8"><style>
+      html, body, [data-dsh-glass-frame] { margin: 0; height: 100%; }
+      [data-phase] { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+      header { flex: none; box-sizing: border-box; height: 85px; margin: 12px 46px 0; }
+      [data-conversation-content] { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+      [data-conversation-scroll] { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
+      .view-area { flex: 1 0 auto; position: relative; }
+      [data-chat-aside] { position: sticky; top: 0; right: 0; left: 0; z-index: 9; height: 0; pointer-events: none; }
+      [data-session-panel] {
+        position: absolute; top: 12px; right: 8px; width: 300px; box-sizing: border-box;
+        max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px);
+        overflow-y: auto; pointer-events: auto;
+      }
+      [data-session-panel='overlay'] { width: 280px; }
+      .panel-row { height: 28px; display: flex; align-items: center; }
+      .panel-btn { width: 100%; height: 28px; }
+      .transcript-msg { height: 80px; }
+      [data-composer-seat] { position: sticky; bottom: 0; z-index: 9; flex: none; height: 200px; background: transparent; }
+      [data-composer-card] { height: 100%; }
+      .embedded-panel-host { position: absolute; inset: 0; pointer-events: none; visibility: hidden; height: 729px; --dsh-conversation-viewport-height: 729px; --dsh-composer-height: 200px; }
+    </style></head><body>
+      <div data-dsh-glass-frame><div data-phase="active">
+        <header><span>标题</span></header>
+        <div data-conversation-content>
+          <div data-conversation-scroll>
+            <div class="view-area">
+              <div data-chat-aside>
+                <aside data-session-panel="docked" id="main-panel">
+                  ${Array.from({ length: 24 }, (_, i) => `<div class="panel-row">任务 ${i + 1}</div>`).join('')}
+                  <div class="panel-row"><button type="button" id="panel-clear" class="panel-btn">清空</button></div>
+                </aside>
+              </div>
+              <div class="transcript">${Array.from({ length: 20 }, (_, i) => `<div class="transcript-msg">消息 ${i + 1}</div>`).join('')}</div>
+            </div>
+            <div data-composer-seat><div data-composer-card>输入框</div></div>
+          </div>
+        </div>
+        <div class="embedded-panel-host">
+          <aside data-session-panel="docked" id="embedded-panel"><div class="panel-row">独立面板</div></aside>
+        </div>
+      </div></div>
+    </body></html>`,
+  }))
+  await panelPage.goto('http://glass-session-panel.test/')
+  await panelPage.addScriptTag({ content: genScript })
+  await panelPage.addScriptTag({ content: seamScript })
+  await panelPage.addScriptTag({ content: headerWidthScript })
+  await panelPage.addScriptTag({ content: glassScript })
+
+  const probeSessionPanel = async (mode, variant, scrollTop, viewport) => {
+    await panelPage.setViewportSize(viewport)
+    return await panelPage.evaluate(({ mode, variant, scrollTop }) => {
+      window.__glass.applyGlassSettings({ enabled: true, mode, preset: 'standard' })
+      const scroller = document.querySelector('[data-conversation-scroll]')
+      const seat = document.querySelector('[data-composer-seat]')
+      const header = document.querySelector('header')
+      const panel = document.querySelector('#main-panel')
+      const embedded = document.querySelector('#embedded-panel')
+      const clearBtn = document.querySelector('#panel-clear')
+      panel.setAttribute('data-session-panel', variant)
+      scroller.style.setProperty('--dsh-composer-height', `${seat.offsetHeight}px`)
+      scroller.style.setProperty('--dsh-conversation-viewport-height', `${scroller.clientHeight}px`)
+      scroller.scrollTop = scrollTop
+      panel.scrollTop = panel.scrollHeight
+      const pRect = panel.getBoundingClientRect()
+      const sRect = seat.getBoundingClientRect()
+      const hRect = header.getBoundingClientRect()
+      const bRect = clearBtn.getBoundingClientRect()
+      const hit = document.elementFromPoint(bRect.left + bRect.width / 2, bRect.top + bRect.height / 2)
+      return {
+        gapToSeat: Math.round(sRect.top - pRect.bottom),
+        gapToHeader: Math.round(pRect.top - hRect.bottom),
+        panelHeight: Math.round(pRect.height),
+        panelMaxHeight: getComputedStyle(panel).maxHeight,
+        expectedHostMaxHeight: `${scroller.clientHeight - seat.offsetHeight - 24}px`,
+        embeddedMaxHeight: getComputedStyle(embedded).maxHeight,
+        clearBtnHit: hit === clearBtn || clearBtn.contains(hit),
+      }
+    }, { mode, variant, scrollTop })
+  }
+
+  const micaDockedTop = await probeSessionPanel('mica', 'docked', 0, { width: 1264, height: 805 })
+  check('浮动·会话面板(停靠/顶部)距输入框留白 >= 12px', micaDockedTop.gapToSeat, v => v >= 12, '>= 12')
+  check('浮动·会话面板(停靠/顶部)位于顶栏下方 >= 12px', micaDockedTop.gapToHeader, v => v >= 12, '>= 12')
+  check('浮动·会话面板(停靠/顶部)底部操作可点击命中', micaDockedTop.clearBtnHit, v => v === true, 'true')
+  check('浮动·非滚动容器独立面板不被多扣 107px', micaDockedTop.embeddedMaxHeight, v => v === '505px', '505px')
+
+  const micaDockedScrolled = await probeSessionPanel('mica', 'docked', 400, { width: 1264, height: 805 })
+  check('浮动·会话面板(停靠/滚动中)距输入框留白 >= 12px', micaDockedScrolled.gapToSeat, v => v >= 12, '>= 12')
+  check('浮动·会话面板(停靠/滚动中)位于顶栏下方 >= 12px', micaDockedScrolled.gapToHeader, v => v >= 12, '>= 12')
+  check('浮动·会话面板(停靠/滚动中)底部操作可点击命中', micaDockedScrolled.clearBtnHit, v => v === true, 'true')
+
+  const micaOverlay = await probeSessionPanel('mica', 'overlay', 0, { width: 900, height: 700 })
+  check('浮动·会话面板(浮层)距输入框留白 >= 12px', micaOverlay.gapToSeat, v => v >= 12, '>= 12')
+  check('浮动·会话面板(浮层)底部操作可点击命中', micaOverlay.clearBtnHit, v => v === true, 'true')
+
+  const compatDocked = await probeSessionPanel('compat', 'docked', 0, { width: 1264, height: 805 })
+  check('平铺·会话面板保持宿主原版 max-height', compatDocked.panelMaxHeight === compatDocked.expectedHostMaxHeight, v => v === true, `true (${compatDocked.expectedHostMaxHeight})`)
+  check('平铺·会话面板底部操作可点击命中', compatDocked.clearBtnHit, v => v === true, 'true')
+
+  const shortMicaPanel = await panelPage.evaluate(() => {
+    window.__glass.applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard' })
+    const rows = [...document.querySelectorAll('#main-panel .panel-row')]
+    rows.slice(1, -1).forEach(el => { el.style.display = 'none' })
+    const panel = document.querySelector('#main-panel')
+    return {
+      height: Math.round(panel.getBoundingClientRect().height),
+      maxHeight: Number.parseFloat(getComputedStyle(panel).maxHeight),
+    }
+  })
+  check('浮动·短列表会话面板保持自适应高度不被撑大', shortMicaPanel.height < shortMicaPanel.maxHeight, v => v === true, 'true')
+  await panelPage.close()
+
   console.log('通用外扩装饰与玻璃层共存：两种模式、三种预设均通过')
   console.log('玻璃材质计算样式校验：')
   for (const row of rows) {

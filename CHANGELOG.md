@@ -1,11 +1,5 @@
 # Changelog
 
-## [2.4.15] - 2026-12-02
-
-- **Keep Session Panel Actions Reachable in Mica Floating Mode**:
-  - Account for the floating layout's 107px top compensation when calculating the session panel's maximum height, keeping bottom actions such as Clear All and Show Ended above the composer seat and clickable.
-  - Limit the override to active Mica floating conversations and add a geometry regression test so default layout behavior remains unchanged.
-
 ## [2.4.14] - 2026-12-02
 
 - **Keep Composer Predictions Focused on Real User Conversation Turns (Issue #124, PR #125, thanks @Alllynnn)**:
