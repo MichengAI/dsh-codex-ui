@@ -150,8 +150,8 @@ importers:
   packages/dsh-codex-suite:
     dependencies:
       '@michengai/dsh-agency-agents':
-        specifier: 1.4.1
-        version: 1.4.1(183b8ca42e199f69ff07b27ae8fcd0d6)
+        specifier: 1.4.2
+        version: 1.4.2(183b8ca42e199f69ff07b27ae8fcd0d6)
       '@michengai/dsh-archive-manager':
         specifier: 1.5.1
         version: 1.5.1(2f60bde075c4cdf7c765f0b4cfccaa10)
@@ -722,8 +722,8 @@ packages:
   '@larksuiteoapi/node-sdk@1.73.0':
     resolution: {integrity: sha512-gs4EiupJ6RdYAEJGtuYrCVsB7wSMBwtUDK+ilpmOHD6RTvbtciW6AWciQO9coOQVuBZfh7hvAi25dPfCsny/nA==}
 
-  '@michengai/dsh-agency-agents@1.4.1':
-    resolution: {integrity: sha512-kys6V+7IEhkbOgUGQoUNfO/bN4u7gZS/3Fe6XP/r+uT79HN4SPRDQb7cVz1d8AnrAiqXV2plimyk7pXXs3KSNg==}
+  '@michengai/dsh-agency-agents@1.4.2':
+    resolution: {integrity: sha512-tv2ABmmUgvXEVZs2VU7E5DkE67llIWTjhgYcusxch7GgYgRcPWheH/jUHu+7zx/MvLPyx89qhODBp9nthhwQVA==}
     engines: {dsh: '>=0.2.2-rc.2 <0.3.0-0', node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': '>=4.0.1 <5.0.0'
@@ -2968,7 +2968,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@michengai/dsh-agency-agents@1.4.1(183b8ca42e199f69ff07b27ae8fcd0d6)':
+  '@michengai/dsh-agency-agents@1.4.2(183b8ca42e199f69ff07b27ae8fcd0d6)':
     dependencies:
       '@deepseek-ai/cordis': 4.2.0-alpha.2
       '@deepseek-ai/dsh-client-connection': 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-scope@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))
