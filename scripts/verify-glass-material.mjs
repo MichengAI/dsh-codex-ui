@@ -407,6 +407,71 @@ try {
   )
   console.log('Issue #102 亮色设置卡片防御校验：通过（卡片底色保持纯白，未被暗色规则污染）')
 
+  // Issue #129：第三方插件页面根挂载 [role="dialog"][aria-modal="true"] 不得被误标为 data-dsh-glass-settings，
+  // 也不得把 --dsw-alias-bg-layer-1 覆盖成 45% 半透明；仅 [role="presentation"] 包装层命中且在移除 dialog 后同步清理。
+  const pluginDrawerCheck = await page.evaluate(async () => {
+    window.__glass.applyGlassSettings({ enabled: false })
+    document.documentElement.style.setProperty('--dsw-static-neutral-bluish-850', '#2c2c2e')
+    document.documentElement.style.setProperty('--dsw-static-neutral-bluish-00', '#ffffff')
+    const tokenStyle = document.createElement('style')
+    tokenStyle.textContent = `
+      body { --dsw-alias-bg-layer-1: #ffffff; }
+      body[data-ds-dark-theme] { --dsw-alias-bg-layer-1: #18181b; }
+      .sk-drawer { background: var(--dsw-alias-bg-layer-1); width: 120px; height: 120px; }
+    `
+    document.head.appendChild(tokenStyle)
+
+    const skPage = document.createElement('div')
+    skPage.className = 'sk-page'
+    const drawer = document.createElement('aside')
+    drawer.className = 'sk-drawer'
+    drawer.setAttribute('role', 'dialog')
+    drawer.setAttribute('aria-modal', 'true')
+    skPage.appendChild(drawer)
+
+    const overlay = document.createElement('div')
+    overlay.setAttribute('role', 'presentation')
+    const settingsDialog = document.createElement('div')
+    settingsDialog.setAttribute('role', 'dialog')
+    settingsDialog.setAttribute('aria-modal', 'true')
+    settingsDialog.setAttribute('data-shortcut-modal', 'settings')
+    overlay.appendChild(settingsDialog)
+
+    document.body.append(skPage, overlay)
+
+    const measure = (dark) => {
+      document.body.toggleAttribute('data-ds-dark-theme', dark)
+      window.__glass.applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard' })
+      return {
+        skPageHasAttr: skPage.hasAttribute('data-dsh-glass-settings'),
+        overlayHasAttr: overlay.hasAttribute('data-dsh-glass-settings'),
+        drawerBg: getComputedStyle(drawer).backgroundColor,
+      }
+    }
+
+    const dark = measure(true)
+    const light = measure(false)
+
+    settingsDialog.remove()
+    await new Promise(resolve => setTimeout(resolve, 220))
+    const overlayHasAttrAfterClose = overlay.hasAttribute('data-dsh-glass-settings')
+
+    skPage.remove()
+    overlay.remove()
+    tokenStyle.remove()
+    document.body.setAttribute('data-ds-dark-theme', '')
+
+    return { dark, light, overlayHasAttrAfterClose }
+  })
+  assert.equal(pluginDrawerCheck.dark.skPageHasAttr, false, '深色模式第三方插件页根不得被打上 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.light.skPageHasAttr, false, '浅色模式第三方插件页根不得被打上 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.dark.drawerBg, 'rgb(24, 24, 27)', '深色模式第三方抽屉必须保持实底 #18181b')
+  assert.equal(pluginDrawerCheck.light.drawerBg, 'rgb(255, 255, 255)', '浅色模式第三方抽屉必须保持实底 #ffffff')
+  assert.equal(pluginDrawerCheck.dark.overlayHasAttr, true, '深色模式设置遮罩 [role="presentation"] 必须命中 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.light.overlayHasAttr, true, '浅色模式设置遮罩 [role="presentation"] 必须命中 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.overlayHasAttrAfterClose, false, '弹窗移除后 [role="presentation"] 必须清理 data-dsh-glass-settings')
+  console.log('Issue #129 第三方插件抽屉防误伤校验：通过（抽屉保持实底、设置壳正常命中且关闭后自动清理）')
+
   // Issue #104：同一浮层内部的类名前缀不能被当成独立材质表面；嵌套原生菜单仍走自己的通道。
   const popupPage = await browser.newPage()
   await popupPage.setContent(`<!doctype html><html><head><style>

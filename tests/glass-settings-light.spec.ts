@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { applyGlassSettings, disposeGlassMode } from '../src/client/theme/glass.ts'
 import { startGlassSeamStamper } from '../src/client/theme/glass-seams.ts'
 
@@ -14,6 +14,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   if (stopStamper) {
     stopStamper()
     stopStamper = undefined
@@ -49,4 +50,77 @@ test('防御 2（Issue #102）：在浅色模式下，即使 body 意外携带 d
   // 修复后：必须匹配亮色 neutral-bluish-00
   expect(bgVar).toContain('var(--dsw-static-neutral-bluish-00)')
   expect(bgVar).not.toContain('var(--dsw-static-neutral-bluish-850)')
+})
+
+test('防御 3（Issue #129）：第三方插件页面根或窄屏侧栏列直接挂载 [role="dialog"][aria-modal="true"] 时，不得被打上 data-dsh-glass-settings', () => {
+  // 1. 第三方插件（如 dsh-super-kanban）的页面根直接包含抽屉或模态层，外层不是 [role="presentation"]
+  const pluginPage = document.createElement('div')
+  pluginPage.className = 'sk-page sk-tier-wide'
+  pluginPage.setAttribute('data-super-kanban', 'page')
+  const drawer = document.createElement('aside')
+  drawer.className = 'sk-drawer sk-drawer-v3'
+  drawer.setAttribute('role', 'dialog')
+  drawer.setAttribute('aria-modal', 'true')
+  pluginPage.appendChild(drawer)
+
+  // 2. 窄屏下宿主侧栏列（sidebarCol）直接包含 drawer dialog，外层同样不是 [role="presentation"]
+  const sidebarCol = document.createElement('div')
+  sidebarCol.className = 'pI_x6G_sidebarCol'
+  const sidebarDrawer = document.createElement('div')
+  sidebarDrawer.setAttribute('role', 'dialog')
+  sidebarDrawer.setAttribute('data-shortcut-modal', 'sidebar')
+  sidebarDrawer.setAttribute('aria-modal', 'true')
+  sidebarCol.appendChild(sidebarDrawer)
+
+  document.body.append(pluginPage, sidebarCol)
+  stopStamper = startGlassSeamStamper()
+
+  expect(pluginPage.hasAttribute('data-dsh-glass-settings')).toBe(false)
+  expect(sidebarCol.hasAttribute('data-dsh-glass-settings')).toBe(false)
+})
+
+test('对照（Issue #129）：宿主设置壳与标准 Modal（[role="presentation"] > [role="dialog"][aria-modal="true"]）必须正常打上 data-dsh-glass-settings', () => {
+  const settingsOverlay = document.createElement('div')
+  settingsOverlay.className = 'VOzbGW_overlay'
+  settingsOverlay.setAttribute('role', 'presentation')
+  const settingsPanel = document.createElement('div')
+  settingsPanel.setAttribute('data-shortcut-modal', 'settings')
+  settingsPanel.setAttribute('role', 'dialog')
+  settingsPanel.setAttribute('aria-modal', 'true')
+  settingsOverlay.appendChild(settingsPanel)
+
+  const modalOverlay = document.createElement('div')
+  modalOverlay.className = '_7dXmda_root'
+  modalOverlay.setAttribute('role', 'presentation')
+  const modalDialog = document.createElement('div')
+  modalDialog.setAttribute('role', 'dialog')
+  modalDialog.setAttribute('aria-modal', 'true')
+  modalOverlay.appendChild(modalDialog)
+
+  document.body.append(settingsOverlay, modalOverlay)
+  stopStamper = startGlassSeamStamper()
+
+  expect(settingsOverlay.hasAttribute('data-dsh-glass-settings')).toBe(true)
+  expect(modalOverlay.hasAttribute('data-dsh-glass-settings')).toBe(true)
+})
+
+test('防御 4（Issue #129）：[role="presentation"] 包装层中的 dialog 移除后，stamper 应清理残留的 data-dsh-glass-settings', async () => {
+  vi.useFakeTimers()
+
+  const persistentOverlay = document.createElement('div')
+  persistentOverlay.setAttribute('role', 'presentation')
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  dialog.setAttribute('aria-modal', 'true')
+  persistentOverlay.appendChild(dialog)
+  document.body.appendChild(persistentOverlay)
+
+  stopStamper = startGlassSeamStamper()
+  expect(persistentOverlay.hasAttribute('data-dsh-glass-settings')).toBe(true)
+
+  // 关闭弹窗但外层容器仍挂载在 DOM 中
+  dialog.remove()
+  await vi.advanceTimersByTimeAsync(200)
+
+  expect(persistentOverlay.hasAttribute('data-dsh-glass-settings')).toBe(false)
 })

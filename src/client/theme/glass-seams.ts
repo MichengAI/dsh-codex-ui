@@ -21,6 +21,8 @@ interface Seam {
   readonly selector: string
   /** Stamp only the first (topmost) match, not every descendant match. */
   readonly first?: boolean
+  /** 仅同步当前仍匹配选择器的节点，不再匹配时自动移除残留属性（跳过 body）。 */
+  readonly sync?: boolean
 }
 
 const SEAMS: readonly Seam[] = [
@@ -56,18 +58,37 @@ const SEAMS: readonly Seam[] = [
   // class: the host class name is a build hash (`VOzbGW_overlay`) that changes
   // whenever the host stylesheet does, and a stale selector would silently
   // drop the settings dialog back to opaque cards.
-  // ⚠ 排除 body（Issue #102）：第三方插件或特定模态框可能直接挂载在 body 上，不得把 body 识别为 settings
-  { attribute: 'data-dsh-glass-settings', selector: ':not(body):has(> [role="dialog"][aria-modal="true"])' },
+  // ⚠ 排除 body 与非模态遮罩容器（Issue #102、Issue #129）：
+  // 宿主设置壳（SettingsPanel）与通用弹窗（Modal）外层均为 [role="presentation"]，
+  // 第三方插件页根（如 dsh-super-kanban 的 .sk-page）及窄屏侧栏列也可能直接挂载
+  // [role="dialog"][aria-modal="true"]；限定到 [role="presentation"] 并开启 sync 清理，
+  // 避免误伤第三方页面或弹窗卸载后残留半透明样式。
+  {
+    attribute: 'data-dsh-glass-settings',
+    selector: '[role="presentation"]:has(> [role="dialog"][aria-modal="true"])',
+    sync: true,
+  },
 ]
 
 function stamp(seam: Seam): void {
+  const matched = seam.sync ? new Set<Element>() : undefined
   if (seam.first) {
     const el = document.querySelector(seam.selector)
-    if (el !== null && el !== document.body && !el.hasAttribute(seam.attribute)) el.setAttribute(seam.attribute, '')
-    return
+    if (el !== null && el !== document.body) {
+      matched?.add(el)
+      if (!el.hasAttribute(seam.attribute)) el.setAttribute(seam.attribute, '')
+    }
+  } else {
+    for (const el of document.querySelectorAll(seam.selector)) {
+      if (el !== document.body) {
+        matched?.add(el)
+        if (!el.hasAttribute(seam.attribute)) el.setAttribute(seam.attribute, '')
+      }
+    }
   }
-  for (const el of document.querySelectorAll(seam.selector)) {
-    if (el !== document.body && !el.hasAttribute(seam.attribute)) el.setAttribute(seam.attribute, '')
+  if (!matched) return
+  for (const el of document.querySelectorAll(`[${seam.attribute}]`)) {
+    if (el !== document.body && !matched.has(el)) el.removeAttribute(seam.attribute)
   }
 }
 
