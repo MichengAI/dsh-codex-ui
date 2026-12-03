@@ -209,9 +209,19 @@ try {
   })
   check('darwin·云母浅色 body 绘制渐变底色', darwinGround.darwinMicaLight.image, v => v.includes('linear-gradient('), '包含 linear-gradient')
   check('darwin·云母深色 body 绘制渐变底色', darwinGround.darwinMicaDark.image, v => v.includes('linear-gradient('), '包含 linear-gradient')
-  check('darwin·compat 保留 body 透明以维持原生侧栏透视', darwinGround.darwinCompat, v => v.color === 'rgba(0, 0, 0, 0)' && v.image === 'none', 'transparent / none')
+  check(
+    'darwin·compat 保留 body 透明以维持原生侧栏透视',
+    `${darwinGround.darwinCompat.color} / ${darwinGround.darwinCompat.image}`,
+    v => v === 'rgba(0, 0, 0, 0) / none',
+    'rgba(0, 0, 0, 0) / none',
+  )
   check('非 darwin·compat 正常绘制 body 渐变底色', darwinGround.webCompat.image, v => v.includes('linear-gradient('), '包含 linear-gradient')
-  check('darwin·关闭玻璃后 body 恢复原生透明', darwinGround.darwinOff, v => v.color === 'rgba(0, 0, 0, 0)' && v.image === 'none', 'transparent / none')
+  check(
+    'darwin·关闭玻璃后 body 恢复原生透明',
+    `${darwinGround.darwinOff.color} / ${darwinGround.darwinOff.image}`,
+    v => v === 'rgba(0, 0, 0, 0) / none',
+    'rgba(0, 0, 0, 0) / none',
+  )
 
   // 1. 云母 + standard(14px)：三处都应等于预设值（12px 下限不改变 14px）
   const micaStandard = await render('mica', 'standard')
