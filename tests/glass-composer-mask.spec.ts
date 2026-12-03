@@ -271,3 +271,22 @@ test('云母浮动模式会话面板扣除滚动区顶部补偿，且仅限定�
     `${panelRuleSelector} {\n  max-height: calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 131px);\n}`,
   )
 })
+
+test('macOS 底色层叠守卫（Issue #128）：云母浮动模式的 body 背景选择器特异度必须高于 html[data-platform=darwin] body', () => {
+  applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard' })
+  const cssBody = injectedCss().replace(/\/\*[\s\S]*?\*\//g, '')
+  const groundMatches = Array.from(cssBody.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+    .filter(match => match[1]!.includes('[data-dsh-glass-ground-sample]'))
+
+  expect(groundMatches).toHaveLength(1)
+  const selectors = groundMatches[0]![1]!
+    .split(',')
+    .map(selector => selector.trim())
+    .filter(Boolean)
+
+  expect(selectors).toEqual([
+    'html[data-dsh-glass][data-dsh-glass-float] > body',
+    '[data-dsh-glass] body',
+    '[data-dsh-glass] [data-dsh-glass-ground-sample]',
+  ])
+})

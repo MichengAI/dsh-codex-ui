@@ -149,6 +149,70 @@ try {
   }
   check('关闭玻璃后不再染色', selection.off, values => values.every(value => value === 'rgba(0, 0, 0, 0)'), '透明')
 
+  // Issue #128：macOS Desktop 宿主在 html[data-platform=darwin] body 声明了 background: transparent（特异性 0,1,2）。
+  // 即使宿主静态样式在插件 <style> 之后仍存在，云母浮动模式（mica）下的 body 底色渐变也必须胜出；
+  // 同时 compat 模式在 darwin 下保留透明 body 以维持原生侧栏 vibrancy，非 darwin 下仍铺设底色。
+  const darwinGround = await page.evaluate(() => {
+    const { applyGlassSettings } = window.__glass
+    const { body, documentElement: html, head } = document
+    const hostStyle = document.createElement('style')
+    hostStyle.textContent = [
+      'body { background: var(--dsw-alias-bg-base, #fff); }',
+      'html[data-platform=darwin], html[data-platform=darwin] body { background: transparent; }',
+    ].join('\n')
+    const tokens = {
+      '--dsw-alias-bg-base': '#ffffff',
+      '--dsw-alias-bg-layer-1': '#ffffff',
+      '--dsw-alias-brand-primary-new-colorprimary-new-color': '#0169cc',
+      '--dsw-alias-state-success-tertiary': '#00a240',
+    }
+    const readBodyBg = () => {
+      const cs = getComputedStyle(body)
+      return { color: cs.backgroundColor, image: cs.backgroundImage }
+    }
+    const setDark = (dark) => {
+      body.toggleAttribute('data-ds-dark-theme', dark)
+      body.style.setProperty('--dsw-alias-bg-base', dark ? '#0a0a0c' : '#ffffff')
+      body.style.setProperty('--dsw-alias-bg-layer-1', dark ? '#18181b' : '#ffffff')
+    }
+    try {
+      for (const [key, val] of Object.entries(tokens)) body.style.setProperty(key, val)
+      html.setAttribute('data-platform', 'darwin')
+
+      // 故意在 applyGlassSettings 之后再把宿主样式追加到 head 末尾，证明靠特异性胜出而非注入顺序
+      setDark(false)
+      applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard', glow: false })
+      head.appendChild(hostStyle)
+      const darwinMicaLight = readBodyBg()
+
+      setDark(true)
+      const darwinMicaDark = readBodyBg()
+
+      setDark(false)
+      applyGlassSettings({ enabled: true, mode: 'compat', preset: 'standard', glow: false })
+      const darwinCompat = readBodyBg()
+
+      html.removeAttribute('data-platform')
+      const webCompat = readBodyBg()
+
+      html.setAttribute('data-platform', 'darwin')
+      applyGlassSettings({ enabled: false })
+      const darwinOff = readBodyBg()
+
+      return { darwinMicaLight, darwinMicaDark, darwinCompat, webCompat, darwinOff }
+    } finally {
+      html.removeAttribute('data-platform')
+      body.removeAttribute('data-ds-dark-theme')
+      for (const key of Object.keys(tokens)) body.style.removeProperty(key)
+      hostStyle.remove()
+    }
+  })
+  check('darwin·云母浅色 body 绘制渐变底色', darwinGround.darwinMicaLight.image, v => v.includes('linear-gradient('), '包含 linear-gradient')
+  check('darwin·云母深色 body 绘制渐变底色', darwinGround.darwinMicaDark.image, v => v.includes('linear-gradient('), '包含 linear-gradient')
+  check('darwin·compat 保留 body 透明以维持原生侧栏透视', darwinGround.darwinCompat, v => v.color === 'rgba(0, 0, 0, 0)' && v.image === 'none', 'transparent / none')
+  check('非 darwin·compat 正常绘制 body 渐变底色', darwinGround.webCompat.image, v => v.includes('linear-gradient('), '包含 linear-gradient')
+  check('darwin·关闭玻璃后 body 恢复原生透明', darwinGround.darwinOff, v => v.color === 'rgba(0, 0, 0, 0)' && v.image === 'none', 'transparent / none')
+
   // 1. 云母 + standard(14px)：三处都应等于预设值（12px 下限不改变 14px）
   const micaStandard = await render('mica', 'standard')
   check('云母·standard dock 模糊', micaStandard.dock, v => v === 'blur(14px)', 'blur(14px)')

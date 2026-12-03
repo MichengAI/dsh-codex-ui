@@ -44,6 +44,14 @@ const STYLE_TAG_ID = 'dsh-codex-ui-glass-style'
 const GLASS_COMPOSER_CSS = GLASS_CSS_TEXT
   // 高亮伪元素会继承 body 的选中色，无需让长会话里的每个后代都匹配这条规则（Issue #121）。
   .replaceAll('[data-dsh-glass] ::selection{', 'html[data-dsh-glass] > body::selection{')
+  // macOS Desktop 宿主在 html[data-platform=darwin] body 声明了 background: transparent（特异度 0,1,2），
+  // 会压过上游的 [data-dsh-glass] body（0,1,1），使云母浮动模式透明掉 centerCol 后主区域透出系统灰底（Issue #128）。
+  // 为云母浮动模式补充 html[data-dsh-glass][data-dsh-glass-float] > body（0,2,2）稳定压过宿主透明规则，
+  // 同时保留原 [data-dsh-glass] body（0,1,1），让 macOS compat 模式维持原生侧栏 vibrancy 透视（centerCol 仍由宿主铺底）。
+  .replaceAll(
+    '[data-dsh-glass] body,[data-dsh-glass] [data-dsh-glass-ground-sample]{',
+    'html[data-dsh-glass][data-dsh-glass-float] > body,[data-dsh-glass] body,[data-dsh-glass] [data-dsh-glass-ground-sample]{',
+  )
   .replaceAll('[data-dsh-glass-float] [data-composer-card]:before', '[data-dsh-glass-float] [data-composer-card] > [data-dcu-glass-composer-surface]')
   .replaceAll('[data-dsh-glass-compat] [data-composer-card]:before', '[data-dsh-glass-compat] [data-composer-card] > [data-dcu-glass-composer-surface]')
   .replaceAll(
