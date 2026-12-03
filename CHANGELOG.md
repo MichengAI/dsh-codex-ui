@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.16] - 2026-12-03
+
+- **Keep Third-Party Plugin Pages and Drawers Opaque Under Glass Mode (Issue #129)**:
+  - Fixed an issue when glass mode is enabled where opening a detail drawer or modal inside third-party plugin pages (such as a task board) turned the drawer background into an unblurred translucent layer showing underlying text, and left page cards translucent even after closing the drawer;
+  - Also prevented narrow-viewport sidebar drawers from picking up unintended glass settings styling, while keeping native Settings and modal appearances unchanged.
+
 ## [2.4.15] - 2026-12-02
 
 - **Keep Floating Session Panel Actions Reachable in Mica Mode (PR #126, thanks @ACGNnsj)**:
