@@ -2,6 +2,8 @@
 
 ## [2.4.16] - 2026-12-03
 
+- **Restore Glass Gradient Background in macOS Mica Floating Mode (Issue #128)**:
+  - Fixed an issue on macOS desktop where switching to Mica floating glass mode could leave the main conversation area showing the underlying window tint instead of the glass gradient background, while keeping native sidebar translucency intact in Tiled (compat) mode.
 - **Keep Third-Party Plugin Pages and Drawers Opaque Under Glass Mode (Issue #129)**:
   - Fixed an issue when glass mode is enabled where opening a detail drawer or modal inside third-party plugin pages (such as a task board) turned the drawer background into an unblurred translucent layer showing underlying text, and left page cards translucent even after closing the drawer;
   - Also prevented narrow-viewport sidebar drawers from picking up unintended glass settings styling, while keeping native Settings and modal appearances unchanged.

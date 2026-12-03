@@ -429,6 +429,17 @@ try {
     drawer.setAttribute('aria-modal', 'true')
     skPage.appendChild(drawer)
 
+    const layoutFrame = document.createElement('div')
+    layoutFrame.className = 'pI_x6G_frame'
+    const sidebarCol = document.createElement('div')
+    sidebarCol.className = 'pI_x6G_sidebarCol'
+    const sidebarRoot = document.createElement('div')
+    sidebarRoot.setAttribute('role', 'dialog')
+    sidebarRoot.setAttribute('data-shortcut-modal', 'sidebar')
+    sidebarRoot.setAttribute('aria-modal', 'true')
+    sidebarCol.appendChild(sidebarRoot)
+    layoutFrame.appendChild(sidebarCol)
+
     const overlay = document.createElement('div')
     overlay.setAttribute('role', 'presentation')
     const settingsDialog = document.createElement('div')
@@ -437,13 +448,15 @@ try {
     settingsDialog.setAttribute('data-shortcut-modal', 'settings')
     overlay.appendChild(settingsDialog)
 
-    document.body.append(skPage, overlay)
+    document.body.append(skPage, layoutFrame, overlay)
 
     const measure = (dark) => {
       document.body.toggleAttribute('data-ds-dark-theme', dark)
       window.__glass.applyGlassSettings({ enabled: true, mode: 'mica', preset: 'standard' })
       return {
         skPageHasAttr: skPage.hasAttribute('data-dsh-glass-settings'),
+        frameHasAttr: layoutFrame.hasAttribute('data-dsh-glass-settings'),
+        sidebarHasAttr: sidebarCol.hasAttribute('data-dsh-glass-settings'),
         overlayHasAttr: overlay.hasAttribute('data-dsh-glass-settings'),
         drawerBg: getComputedStyle(drawer).backgroundColor,
       }
@@ -457,6 +470,7 @@ try {
     const overlayHasAttrAfterClose = overlay.hasAttribute('data-dsh-glass-settings')
 
     skPage.remove()
+    layoutFrame.remove()
     overlay.remove()
     tokenStyle.remove()
     document.body.setAttribute('data-ds-dark-theme', '')
@@ -465,6 +479,10 @@ try {
   })
   assert.equal(pluginDrawerCheck.dark.skPageHasAttr, false, '深色模式第三方插件页根不得被打上 data-dsh-glass-settings')
   assert.equal(pluginDrawerCheck.light.skPageHasAttr, false, '浅色模式第三方插件页根不得被打上 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.dark.frameHasAttr, false, '深色模式窄屏侧栏抽屉外层 frame 不得被打上 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.light.frameHasAttr, false, '浅色模式窄屏侧栏抽屉外层 frame 不得被打上 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.dark.sidebarHasAttr, false, '深色模式窄屏侧栏列 sidebarCol 不得被打上 data-dsh-glass-settings')
+  assert.equal(pluginDrawerCheck.light.sidebarHasAttr, false, '浅色模式窄屏侧栏列 sidebarCol 不得被打上 data-dsh-glass-settings')
   assert.equal(pluginDrawerCheck.dark.drawerBg, 'rgb(24, 24, 27)', '深色模式第三方抽屉必须保持实底 #18181b')
   assert.equal(pluginDrawerCheck.light.drawerBg, 'rgb(255, 255, 255)', '浅色模式第三方抽屉必须保持实底 #ffffff')
   assert.equal(pluginDrawerCheck.dark.overlayHasAttr, true, '深色模式设置遮罩 [role="presentation"] 必须命中 data-dsh-glass-settings')

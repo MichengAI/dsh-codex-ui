@@ -52,7 +52,7 @@ test('防御 2（Issue #102）：在浅色模式下，即使 body 意外携带 d
   expect(bgVar).not.toContain('var(--dsw-static-neutral-bluish-850)')
 })
 
-test('防御 3（Issue #129）：第三方插件页面根或窄屏侧栏列直接挂载 [role="dialog"][aria-modal="true"] 时，不得被打上 data-dsh-glass-settings', () => {
+test('防御 3（Issue #129）：第三方插件页面根或窄屏侧栏抽屉挂载 [role="dialog"][aria-modal="true"] 时，不得被打上 data-dsh-glass-settings', () => {
   // 1. 第三方插件（如 dsh-super-kanban）的页面根直接包含抽屉或模态层，外层不是 [role="presentation"]
   const pluginPage = document.createElement('div')
   pluginPage.className = 'sk-page sk-tier-wide'
@@ -63,19 +63,24 @@ test('防御 3（Issue #129）：第三方插件页面根或窄屏侧栏列直�
   drawer.setAttribute('aria-modal', 'true')
   pluginPage.appendChild(drawer)
 
-  // 2. 窄屏下宿主侧栏列（sidebarCol）直接包含 drawer dialog，外层同样不是 [role="presentation"]
+  // 2. 窄屏下宿主真实结构为三层：layoutFrame (.pI_x6G_frame) > sidebarCol (.pI_x6G_sidebarCol) > SidebarRoot ([role="dialog"][aria-modal="true"])，
+  //    旧选择器 :has(> [role="dialog"][aria-modal="true"]) 真正误标的是中间层 sidebarCol（均非 [role="presentation"]）
+  const layoutFrame = document.createElement('div')
+  layoutFrame.className = 'pI_x6G_frame'
   const sidebarCol = document.createElement('div')
   sidebarCol.className = 'pI_x6G_sidebarCol'
-  const sidebarDrawer = document.createElement('div')
-  sidebarDrawer.setAttribute('role', 'dialog')
-  sidebarDrawer.setAttribute('data-shortcut-modal', 'sidebar')
-  sidebarDrawer.setAttribute('aria-modal', 'true')
-  sidebarCol.appendChild(sidebarDrawer)
+  const sidebarRoot = document.createElement('div')
+  sidebarRoot.setAttribute('role', 'dialog')
+  sidebarRoot.setAttribute('data-shortcut-modal', 'sidebar')
+  sidebarRoot.setAttribute('aria-modal', 'true')
+  sidebarCol.appendChild(sidebarRoot)
+  layoutFrame.appendChild(sidebarCol)
 
-  document.body.append(pluginPage, sidebarCol)
+  document.body.append(pluginPage, layoutFrame)
   stopStamper = startGlassSeamStamper()
 
   expect(pluginPage.hasAttribute('data-dsh-glass-settings')).toBe(false)
+  expect(layoutFrame.hasAttribute('data-dsh-glass-settings')).toBe(false)
   expect(sidebarCol.hasAttribute('data-dsh-glass-settings')).toBe(false)
 })
 
