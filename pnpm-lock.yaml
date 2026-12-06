@@ -153,8 +153,8 @@ importers:
         specifier: 1.4.3
         version: 1.4.3(183b8ca42e199f69ff07b27ae8fcd0d6)
       '@michengai/dsh-archive-manager':
-        specifier: 1.5.1
-        version: 1.5.1(2f60bde075c4cdf7c765f0b4cfccaa10)
+        specifier: 1.5.3
+        version: 1.5.3(2f60bde075c4cdf7c765f0b4cfccaa10)
       '@michengai/dsh-automation':
         specifier: 1.1.4
         version: 1.1.4(d4c5ae2fdb3819fa8348bb780a1b5e1e)
@@ -751,8 +751,8 @@ packages:
       '@deepseek-ai/dsh':
         optional: true
 
-  '@michengai/dsh-archive-manager@1.5.1':
-    resolution: {integrity: sha512-yQflTR35foYk+QsexqQCcR6IYYjcHbuGg58V9QygLMkf0fvnkrkxuJd/LACE7rplUG/rx7R3+9TdeZQ2tSJLHg==}
+  '@michengai/dsh-archive-manager@1.5.3':
+    resolution: {integrity: sha512-vqKZYXBe9xv5KWIJnJzPqR5B9OkYmgF1T2+Y1kQDZe16vYycrgtWb9HpKEEC4MwTba8e6v1YFOWwOuCdOYNIBQ==}
     engines: {dsh: '>=0.2.2-rc.1 <0.3.0-0', node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': '>=4.0.1 <5.0.0'
@@ -2986,7 +2986,7 @@ snapshots:
       react: 18.3.1
       zod: 4.6.7
 
-  '@michengai/dsh-archive-manager@1.5.1(2f60bde075c4cdf7c765f0b4cfccaa10)':
+  '@michengai/dsh-archive-manager@1.5.3(2f60bde075c4cdf7c765f0b4cfccaa10)':
     dependencies:
       '@deepseek-ai/cordis': 4.2.0-alpha.2
       '@deepseek-ai/dsh-client-connection': 0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2)(@deepseek-ai/dsh-scope@0.2.3-alpha.3(@deepseek-ai/cordis@4.2.0-alpha.2))

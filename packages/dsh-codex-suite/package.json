@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@michengai/dsh-agency-agents": "1.4.3",
-    "@michengai/dsh-archive-manager": "1.5.1",
+    "@michengai/dsh-archive-manager": "1.5.3",
     "@michengai/dsh-automation": "1.1.4",
     "@michengai/dsh-codex-ui": "workspace:*",
     "@michengai/dsh-im-connect": "1.0.58",
