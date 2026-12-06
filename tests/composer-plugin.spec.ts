@@ -1,11 +1,11 @@
-import { describe, expect, it, vi, afterEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRequire } from 'node:module'
 import { renderToString } from 'react-dom/server'
 import { Context } from '@deepseek-ai/cordis'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { name, apply, isSubPluginDisabledOnDisk, resolvePredictionAllowed } from '../src/composer-plugin.ts'
 import { checkComposerEnabled, COMPOSER_ENHANCEMENT_STYLE_ID, observeComposerEnhancements } from '../src/client/composer/index.tsx'
 import { ComposerSettingsCard } from '../src/client/composer/ComposerSettingsCard.tsx'
@@ -17,6 +17,23 @@ const { createRoot } = createRequire(import.meta.url)('react-dom/client') as {
   createRoot: (el: HTMLElement) => { render: (node: React.ReactNode) => void; unmount: () => void }
 }
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+function withCleanProfileContext<T>(ctx: Context, fn: () => T): T {
+  const tempHome = mkdtempSync(join(tmpdir(), 'dcu-composer-spec-'))
+  const webProfile = join(tempHome, 'profiles', 'web')
+  mkdirSync(webProfile, { recursive: true })
+  ctx.provide('profileContext', {
+    name: 'web',
+    dir: webProfile,
+    home: tempHome,
+    patchPath: join(webProfile, 'cordis.patch.yml'),
+  } as never)
+  try {
+    return fn()
+  } finally {
+    rmSync(tempHome, { recursive: true, force: true })
+  }
+}
 
 describe('codex-ui-composer sub-plugin', () => {
   it('子插件元数据命名必须是 codex-ui-composer', () => {
@@ -36,24 +53,26 @@ describe('codex-ui-composer sub-plugin', () => {
       },
     } as never)
 
-    apply(ctx)
+    withCleanProfileContext(ctx, () => {
+      apply(ctx)
 
-    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composer)).toBe(true)
-    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPrediction)).toBe(true)
-    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPredictionStream)).toBe(true)
+      expect(handlers.has(CODEX_UI_API_ENDPOINTS.composer)).toBe(true)
+      expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPrediction)).toBe(true)
+      expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPredictionStream)).toBe(true)
 
-    const statusHandler = handlers.get(CODEX_UI_API_ENDPOINTS.composer)
-    expect(statusHandler).toBeDefined()
+      const statusHandler = handlers.get(CODEX_UI_API_ENDPOINTS.composer)
+      expect(statusHandler).toBeDefined()
 
-    let responseStatus = 0
-    let responseBody = ''
-    statusHandler!({}, {
-      writeHead: (status) => { responseStatus = status },
-      end: (body) => { responseBody = body ?? '' },
+      let responseStatus = 0
+      let responseBody = ''
+      statusHandler!({}, {
+        writeHead: (status) => { responseStatus = status },
+        end: (body) => { responseBody = body ?? '' },
+      })
+
+      expect(responseStatus).toBe(200)
+      expect(typeof JSON.parse(responseBody).enabled).toBe('boolean')
     })
-
-    expect(responseStatus).toBe(200)
-    expect(typeof JSON.parse(responseBody).enabled).toBe('boolean')
   })
 
   it('isSubPluginDisabledOnDisk 能准确识别 cordis.patch.yml 中的 disabled 配置', () => {
@@ -351,9 +370,35 @@ describe('codex-ui-composer sub-plugin', () => {
 })
 
 describe('预测开关：站点级配置 (cordis.patch.yml → codex-ui-composer)', () => {
+  let isolatedHome = ''
+  let isolatedWebProfile = ''
+  const originalEnv = { ...process.env }
+
+  beforeEach(() => {
+    isolatedHome = mkdtempSync(join(tmpdir(), 'dcu-site-prediction-'))
+    isolatedWebProfile = join(isolatedHome, 'profiles', 'web')
+    mkdirSync(isolatedWebProfile, { recursive: true })
+    process.env.DSH_HOME = isolatedHome
+    delete process.env.DSH_PROFILE
+    delete process.env.DSH_PROFILE_DIR
+  })
+
+  afterEach(() => {
+    process.env = { ...originalEnv }
+    try {
+      rmSync(isolatedHome, { recursive: true, force: true })
+    } catch {}
+  })
+
   function mountPlugin(config?: { prediction?: boolean }) {
     const ctx = new Context()
     const handlers = new Map<string, (req: unknown, res: { writeHead: (status: number, headers?: Record<string, string>) => void; end: (body?: string) => void }) => void>()
+    ctx.provide('profileContext', {
+      name: 'web',
+      dir: isolatedWebProfile,
+      home: isolatedHome,
+      patchPath: join(isolatedWebProfile, 'cordis.patch.yml'),
+    } as never)
     ctx.provide('webServer', {
       register: (options: { kind: 'exact'; path: string; handler: any }) => {
         handlers.set(options.path, options.handler)
@@ -388,13 +433,22 @@ describe('预测开关：站点级配置 (cordis.patch.yml → codex-ui-composer
   })
 
   it('只有显式 false 才关闭，其他取值一律按开启处理', () => {
-    expect(resolvePredictionAllowed(undefined)).toBe(true)
-    expect(resolvePredictionAllowed({})).toBe(true)
-    expect(resolvePredictionAllowed({ prediction: true })).toBe(true)
-    expect(resolvePredictionAllowed({ prediction: false })).toBe(false)
+    const isolatedCtx = new Context()
+    isolatedCtx.provide('profileContext', {
+      name: 'web',
+      dir: isolatedWebProfile,
+      home: isolatedHome,
+      patchPath: join(isolatedWebProfile, 'cordis.patch.yml'),
+    } as never)
+    expect(resolvePredictionAllowed(undefined, isolatedCtx)).toBe(true)
+    expect(resolvePredictionAllowed({}, isolatedCtx)).toBe(true)
+    expect(resolvePredictionAllowed({ prediction: true }, isolatedCtx)).toBe(true)
+    expect(resolvePredictionAllowed({ prediction: false }, isolatedCtx)).toBe(false)
     // 配置被写坏时不能误关整条能力
-    expect(resolvePredictionAllowed({ prediction: 'false' } as never)).toBe(true)
-    expect(resolvePredictionAllowed(null as never)).toBe(true)
+    expect(resolvePredictionAllowed({ prediction: 'false' } as never, isolatedCtx)).toBe(true)
+    expect(resolvePredictionAllowed(null as never, isolatedCtx)).toBe(true)
+    // 无 ctx 兜底时依赖 DSH_HOME（已隔离）而非宿主机真实 ~/.dsh
+    expect(resolvePredictionAllowed(undefined)).toBe(true)
   })
 
   it('透传预测配置至底层引擎：provider/model/reasoningEffort/maxOutputTokens 均生效', async () => {

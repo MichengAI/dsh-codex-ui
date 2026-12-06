@@ -4,6 +4,8 @@ import { renderToString } from 'react-dom/server'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots'
 import { CODEX_UI_API_ENDPOINTS } from '../src/business-api.ts'
 import { apply as applyComposer, resolvePredictionDecision } from '../src/composer-plugin.ts'
 import { detectExternalPredictionPlugin } from '../src/profile-resolver.ts'
@@ -124,6 +126,97 @@ describe('codex-ui-composer 与 dsh-composer-predictions 冲突检测与避让',
     expect(routes.map(r => r.path)).toContain(CODEX_UI_API_ENDPOINTS.composerPrediction)
     expect(routes.map(r => r.path)).toContain(CODEX_UI_API_ENDPOINTS.composerPredictionStream)
   })
+
+  it('home 级与 overlay (--patch) 停用 composer-predictions 时也解除冲突', () => {
+    writeFileSync(
+      join(profileDir, 'package.json'),
+      JSON.stringify({ dsh: { profile: { bundles: ['dsh-composer-predictions'] } } }),
+      'utf8',
+    )
+    const overlayPatch = join(homeDir, 'cli-disable.yml')
+    writeFileSync(overlayPatch, '- id: composer-predictions\n  disabled: true\n', 'utf8')
+
+    const overlayCtx = {
+      get: (key: string) =>
+        key === 'profileContext'
+          ? { name: 'qa', dir: profileDir, home: homeDir, overlayPaths: [overlayPatch] }
+          : undefined,
+    } as any
+    expect(detectExternalPredictionPlugin(undefined, overlayCtx)).toBeUndefined()
+
+    writeFileSync(join(homeDir, 'cordis.patch.yml'), '- id: composer-predictions\n  disabled: true\n', 'utf8')
+    const homePatchCtx = {
+      get: (key: string) =>
+        key === 'profileContext'
+          ? { name: 'qa', dir: profileDir, home: homeDir }
+          : undefined,
+    } as any
+    expect(detectExternalPredictionPlugin(undefined, homePatchCtx)).toBeUndefined()
+  })
+
+  it('运行期解除或重新触发冲突时，状态端点与预测引擎路由保持双向一致', async () => {
+    writeFileSync(
+      join(profileDir, 'package.json'),
+      JSON.stringify({ dsh: { profile: { bundles: ['dsh-composer-predictions'] } } }),
+      'utf8',
+    )
+    const ctx = new Context()
+    const handlers = new Map<string, (req: unknown, res: any) => unknown>()
+    ctx.provide('profileContext', {
+      name: 'qa',
+      dir: profileDir,
+      home: homeDir,
+      patchPath: join(profileDir, 'cordis.patch.yml'),
+    } as never)
+    ctx.provide('webServer', {
+      register: (route: { path: string; handler: any }) => {
+        handlers.set(route.path, route.handler)
+        return () => {
+          handlers.delete(route.path)
+        }
+      },
+    } as never)
+    ctx.provide('llm', { prepareCall: vi.fn(), resolveModelInfo: vi.fn() } as never)
+    ctx.provide('sessions', { get: vi.fn(() => undefined) } as never)
+    ctx.provide('connection', { admit: vi.fn(() => ({ peer: { principal: { kind: 'owner' } } })) } as never)
+
+    const readStatus = () => {
+      let body = ''
+      handlers.get(CODEX_UI_API_ENDPOINTS.composer)!({}, { writeHead: () => {}, end: (chunk: string) => { body = chunk } })
+      return JSON.parse(body)
+    }
+
+    // 1. 启动时存在冲突 -> 不注册预测路由
+    applyComposer(ctx)
+    expect(readStatus()).toEqual({ enabled: true, prediction: false, conflictWith: 'dsh-composer-predictions' })
+    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPrediction)).toBe(false)
+    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPredictionStream)).toBe(false)
+
+    // 2. 运行期停用外部插件并轮询 /composer -> 动态补齐注册预测引擎与路由
+    writeFileSync(join(profileDir, 'cordis.patch.yml'), '- id: composer-predictions\n  disabled: true\n', 'utf8')
+    expect(readStatus()).toEqual({ enabled: true, prediction: true })
+    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPrediction)).toBe(true)
+    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPredictionStream)).toBe(true)
+
+    let predStatus = 0
+    await handlers.get(CODEX_UI_API_ENDPOINTS.composerPrediction)!(
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        [Symbol.asyncIterator]: async function* () {
+          yield Buffer.from('{}')
+        },
+      },
+      { writeHead: (status: number) => { predStatus = status }, end: () => {} },
+    )
+    expect(predStatus).toBe(400)
+
+    // 3. 运行期重新启用外部插件并轮询 /composer -> 自动注销内置预测引擎路由
+    writeFileSync(join(profileDir, 'cordis.patch.yml'), '- id: composer-predictions\n  disabled: false\n', 'utf8')
+    expect(readStatus()).toEqual({ enabled: true, prediction: false, conflictWith: 'dsh-composer-predictions' })
+    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPrediction)).toBe(false)
+    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPredictionStream)).toBe(false)
+  })
 })
 
 describe('客户端冲突避让与设置提示', () => {
@@ -209,6 +302,104 @@ describe('客户端冲突避让与设置提示', () => {
       expect(getPredictionSettingsState().conflictWith).toBeUndefined()
     } finally {
       dispose()
+    }
+  })
+
+  it('真实 SlotCore 声明/注销语义下，conflictWith 注销并在解除冲突或重新声明后正确恢复 overlay', async () => {
+    vi.useFakeTimers()
+    const slots = new SlotCore()
+    const disposers: Array<() => void> = []
+    const inject = (key: string, callback: () => () => void) => {
+      let active: (() => void) | undefined
+      const reconcile = () => {
+        active?.()
+        active = slots.specDynamic(key) ? callback() : undefined
+      }
+      const off = slots.subscribeDeclaration(key, reconcile)
+      reconcile()
+      const dispose = () => {
+        off()
+        active?.()
+      }
+      disposers.push(dispose)
+      return dispose
+    }
+
+    let currentResponse: any = { enabled: true, prediction: false, conflictWith: 'dsh-composer-predictions' }
+    globalThis.fetch = vi.fn().mockImplementation(async () => ({
+      ok: true,
+      json: async () => currentResponse,
+    } as Response))
+
+    const realSlotsCtx = {
+      locale: { bind: () => (k: string) => k },
+      get: () => undefined,
+      uiWorkspace: { pickDirectory: async () => null },
+      workspaces: { create: async () => undefined },
+      slots: new Proxy(slots, {
+        get: (target, key) =>
+          key === 'inject'
+            ? inject
+            : typeof Reflect.get(target, key) === 'function'
+              ? Reflect.get(target, key).bind(target)
+              : Reflect.get(target, key),
+      }),
+    } as any
+
+    const removeRoot1 = slots.register(
+      {
+        name: 'root',
+        children: {
+          'conversation.input.overlay': { kind: 'list', scope: 'session' },
+        },
+      } as any,
+      () => null,
+    )
+
+    const dispose = observeComposerEnhancements(realSlotsCtx)
+    try {
+      await vi.advanceTimersByTimeAsync(20)
+      expect(slots.entries('conversation.input.overlay' as any).map(e => e.options.id)).not.toContain(
+        'codex-ui-composer-prediction',
+      )
+
+      // 冲突解除后获焦恢复 -> 通过真实 SlotCore 挂回 conversation.input.overlay
+      currentResponse = { enabled: true, prediction: true }
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(20)
+      expect(slots.entries('conversation.input.overlay' as any).map(e => e.options.id)).toContain(
+        'codex-ui-composer-prediction',
+      )
+
+      // 模拟宿主会话容器重建声明：SlotCore 撤销后再重新声明，注入应继续自动对齐
+      removeRoot1()
+      expect(slots.entries('conversation.input.overlay' as any)).toHaveLength(0)
+
+      const removeRoot2 = slots.register(
+        {
+          name: 'root',
+          children: {
+            'conversation.input.overlay': { kind: 'list', scope: 'session' },
+          },
+        } as any,
+        () => null,
+      )
+      expect(slots.entries('conversation.input.overlay' as any).map(e => e.options.id)).toContain(
+        'codex-ui-composer-prediction',
+      )
+
+      // 再次进入冲突 -> 从真实 SlotCore 卸载
+      currentResponse = { enabled: true, prediction: false, conflictWith: 'dsh-composer-predictions' }
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(20)
+      expect(slots.entries('conversation.input.overlay' as any).map(e => e.options.id)).not.toContain(
+        'codex-ui-composer-prediction',
+      )
+
+      removeRoot2()
+    } finally {
+      dispose()
+      disposers.reverse().forEach(off => off())
     }
   })
 

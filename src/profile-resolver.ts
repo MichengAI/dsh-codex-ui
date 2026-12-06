@@ -110,29 +110,83 @@ export function detectExternalPredictionPlugin(homeDir?: string, ctx?: Context):
   }
 }
 
+type RawProfileContext = {
+  name?: string
+  dir?: string
+  home?: string
+  patchPath?: string
+  overlayPaths?: unknown
+}
+
+function readDisabledFlagFromPatchFile(patchPath: string, id: string): boolean | undefined {
+  if (!existsSync(patchPath)) return undefined
+  const content = readFileSync(patchPath, 'utf8')
+  const itemBlocks = content.split(/(?:\r?\n)(?=-\s+|\s+-\s+(?:id|disabled|name|config):)/)
+  const idRegex = new RegExp(`(?:^|\\s)id:\\s*['"]?${id}['"]?(?:\\s|$)`, 'm')
+  for (let i = itemBlocks.length - 1; i >= 0; i--) {
+    const block = itemBlocks[i]
+    if (!idRegex.test(block)) continue
+    if (/(?:^|\s)disabled:\s*true(?:\s|$)/m.test(block)) return true
+    if (/(?:^|\s)disabled:\s*false(?:\s|$)/m.test(block)) return false
+  }
+  return undefined
+}
+
+function collectPatchPaths(homeDir: string | undefined, profileDir: string, ctx?: Context): string[] {
+  let launched: RawProfileContext | undefined
+  try {
+    launched = ctx?.get?.('profileContext') as RawProfileContext | undefined
+  } catch {
+    launched = undefined
+  }
+
+  const paths: string[] = []
+  const profilePatchPath =
+    typeof launched?.patchPath === 'string' && launched.patchPath.trim()
+      ? resolve(launched.patchPath.trim())
+      : join(profileDir, 'cordis.patch.yml')
+  paths.push(profilePatchPath)
+
+  // 与宿主 readProfilePatches 顺序一致：profile cordis.patch.yml -> $DSH_HOME/cordis.patch.yml -> CLI --patch overlays
+  const explicitOrRuntimeHome =
+    typeof homeDir === 'string' && homeDir.trim()
+      ? resolve(homeDir.trim())
+      : typeof launched?.home === 'string' && isAbsolute(launched.home)
+        ? resolve(launched.home)
+        : !launched
+          ? resolveCurrentProfile(undefined).homeDir
+          : undefined
+  if (explicitOrRuntimeHome) {
+    paths.push(join(explicitOrRuntimeHome, 'cordis.patch.yml'))
+  }
+
+  if (Array.isArray(launched?.overlayPaths)) {
+    for (const entry of launched.overlayPaths) {
+      if (typeof entry === 'string' && entry.trim()) {
+        paths.push(resolve(entry.trim()))
+      }
+    }
+  }
+
+  return Array.from(new Set(paths))
+}
+
 /**
- * 严格基于当前 Profile 检查 cordis.patch.yml 中是否显式配置了 disabled: true。
+ * 严格基于当前 Profile（及其所属 home 级与 CLI `--patch` 叠加层）检查 cordis.patch.yml 中是否显式配置了 disabled: true。
  * 杜绝跨 Profile 串读（绝不扫描非当前 Profile 的目录）。
  */
 export function isSubPluginDisabledOnDisk(id: string, homeDir?: string, ctx?: Context): boolean {
   try {
     const { profileDir } = resolveCurrentProfile(ctx, homeDir)
-    const patchPath = join(profileDir, 'cordis.patch.yml')
-    if (existsSync(patchPath)) {
-      const content = readFileSync(patchPath, 'utf8')
-      // 1. 逐条目解析 YAML 列表块，按倒序取最后一条匹配项（容纳 name/config 中间字段、CRLF 换行及不同缩进）
-      const itemBlocks = content.split(/(?:\r?\n)(?=-\s+)/)
-      for (let i = itemBlocks.length - 1; i >= 0; i--) {
-        const block = itemBlocks[i]
-        const idRegex = new RegExp(`(?:^|\\s)id:\\s*['"]?${id}['"]?(?:\\s|$)`, 'm')
-        if (idRegex.test(block)) {
-          if (/(?:^|\s)disabled:\s*true(?:\s|$)/m.test(block)) return true
-          if (/(?:^|\s)disabled:\s*false(?:\\s|$)/m.test(block)) return false
-          // 目标 id 明确存在于当前条目且未声明 disabled: true 时，确认为未停用，直接返回 false，避免落入跨条目正则误伤
-          return false
-        }
+    const patchPaths = collectPatchPaths(homeDir, profileDir, ctx)
+    let disabled = false
+    for (const patchPath of patchPaths) {
+      const flag = readDisabledFlagFromPatchFile(patchPath, id)
+      if (flag !== undefined) {
+        disabled = flag
       }
     }
+    return disabled
   } catch {
     // 发生文件 IO 错误时，保持启用以防误判
   }

@@ -90,4 +90,49 @@ describe('profile-resolver', () => {
     const disabledInDesktop = isSubPluginDisabledOnDisk('codex-ui-theme', tempHome, desktopCtx as never)
     expect(disabledInDesktop).toBe(true)
   })
+
+  it('支持 home 级 cordis.patch.yml 与 profileContext.overlayPaths (--patch) 按宿主优先级覆盖', () => {
+    const qaDir = join(tempHome, 'profiles', 'qa')
+    mkdirSync(qaDir, { recursive: true })
+    writeFileSync(
+      join(qaDir, 'cordis.patch.yml'),
+      `- insert:\n    - id: composer-predictions\n      disabled: false\n    - id: codex-ui-composer\n      disabled: false\n`,
+    )
+
+    // home 级 cordis.patch.yml 停用 composer-predictions（仅作用于当前 DSH_HOME）
+    writeFileSync(
+      join(tempHome, 'cordis.patch.yml'),
+      `- id: composer-predictions\n  disabled: true\n`,
+    )
+
+    const cliPatch1 = join(tempHome, 'cli-override-1.yml')
+    const cliPatch2 = join(tempHome, 'cli-override-2.yml')
+    writeFileSync(cliPatch1, `- id: composer-predictions\n  disabled: false\n`)
+    writeFileSync(cliPatch2, `- id: codex-ui-composer\n  disabled: true\n`)
+
+    const homeOnlyCtx = {
+      get: (key: string) =>
+        key === 'profileContext'
+          ? { name: 'qa', dir: qaDir, home: tempHome, patchPath: join(qaDir, 'cordis.patch.yml') }
+          : undefined,
+    }
+    expect(isSubPluginDisabledOnDisk('composer-predictions', undefined, homeOnlyCtx as never)).toBe(true)
+    expect(isSubPluginDisabledOnDisk('codex-ui-composer', undefined, homeOnlyCtx as never)).toBe(false)
+
+    // CLI --patch (overlayPaths) 优先级高于 home 级与 profile 级
+    const overlayCtx = {
+      get: (key: string) =>
+        key === 'profileContext'
+          ? {
+              name: 'qa',
+              dir: qaDir,
+              home: tempHome,
+              patchPath: join(qaDir, 'cordis.patch.yml'),
+              overlayPaths: [cliPatch1, cliPatch2],
+            }
+          : undefined,
+    }
+    expect(isSubPluginDisabledOnDisk('composer-predictions', undefined, overlayCtx as never)).toBe(false)
+    expect(isSubPluginDisabledOnDisk('codex-ui-composer', undefined, overlayCtx as never)).toBe(true)
+  })
 })

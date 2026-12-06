@@ -11,6 +11,9 @@ type ComposerPluginConfig = {
    * `prediction: false`，设置页的用户开关随之置灰。用户级开关（客户端 localStorage）
    * 只能在此为 `true` 时才生效——与主题子插件的 fail-closed 语义一致。
    *
+   * 默认为 `true`；但当同 Profile 已安装且未停用外部插件 `dsh-composer-predictions` 时，
+   * 除非在此显式传入 `prediction: true` 强制开启，否则会自动避让停用内置预测引擎。
+   *
    * @default true
    */
   prediction?: boolean;

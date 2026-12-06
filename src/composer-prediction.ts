@@ -73,7 +73,7 @@ const CONTINUE_SYSTEM_PROMPT = [
  * @param ctx - context exposing llm, sessions, and the web server.
  * @param config - optional route, token, transcript, and candidate bounds.
  */
-export function apply(ctx: Context, config?: any): void {
+export function apply(ctx: Context, config?: any): () => void {
   const options = resolveOptions(config)
   const cache = new Map<string, any>()
   const inflight = new Set<AbortController>()
@@ -97,33 +97,46 @@ export function apply(ctx: Context, config?: any): void {
 
   const getWebServer = () => (ctx as any).webServer ?? (ctx as any).get?.('webServer')
 
-  ctx.effect(() => () => {
-    for (const controller of inflight) controller.abort()
-    inflight.clear()
-    cache.clear()
-  })
+  const disposers = [
+    ctx.effect(() => () => {
+      for (const controller of inflight) controller.abort()
+      inflight.clear()
+      cache.clear()
+    }),
 
-  ctx.effect(() => {
-    const ws = getWebServer()
-    if (!ws || typeof ws.register !== 'function') return () => {}
-    return ws.register({
-      kind: 'exact',
-      path: ENDPOINT,
-      auth: 'anonymous',
-      handler: (request: any, response: any) => serveJson(ctx, options, cache, inflight, request, response, servicesFallback),
-    })
-  })
+    ctx.effect(() => {
+      const ws = getWebServer()
+      if (!ws || typeof ws.register !== 'function') return () => {}
+      return ws.register({
+        kind: 'exact',
+        path: ENDPOINT,
+        auth: 'anonymous',
+        handler: (request: any, response: any) => serveJson(ctx, options, cache, inflight, request, response, servicesFallback),
+      })
+    }),
 
-  ctx.effect(() => {
-    const ws = getWebServer()
-    if (!ws || typeof ws.register !== 'function') return () => {}
-    return ws.register({
-      kind: 'exact',
-      path: STREAM_ENDPOINT,
-      auth: 'anonymous',
-      handler: (request: any, response: any) => serveStream(ctx, options, cache, inflight, request, response, servicesFallback),
-    })
-  })
+    ctx.effect(() => {
+      const ws = getWebServer()
+      if (!ws || typeof ws.register !== 'function') return () => {}
+      return ws.register({
+        kind: 'exact',
+        path: STREAM_ENDPOINT,
+        auth: 'anonymous',
+        handler: (request: any, response: any) => serveStream(ctx, options, cache, inflight, request, response, servicesFallback),
+      })
+    }),
+  ]
+
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    for (let i = disposers.length - 1; i >= 0; i--) {
+      try {
+        if (typeof disposers[i] === 'function') disposers[i]()
+      } catch {}
+    }
+  }
 }
 
 function resolveOptions(config: any) {

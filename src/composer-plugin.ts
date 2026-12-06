@@ -19,6 +19,9 @@ export type ComposerPluginConfig = {
    * `prediction: false`，设置页的用户开关随之置灰。用户级开关（客户端 localStorage）
    * 只能在此为 `true` 时才生效——与主题子插件的 fail-closed 语义一致。
    *
+   * 默认为 `true`；但当同 Profile 已安装且未停用外部插件 `dsh-composer-predictions` 时，
+   * 除非在此显式传入 `prediction: true` 强制开启，否则会自动避让停用内置预测引擎。
+   *
    * @default true
    */
   prediction?: boolean
@@ -76,13 +79,31 @@ export function resolvePredictionAllowed(config: ComposerPluginConfig | undefine
 export function apply(ctx: Context, config?: ComposerPluginConfig): void {
   const statusEndpoint = CODEX_UI_API_ENDPOINTS.composer
 
-  // 1. 注册标准预测引擎（对齐成熟参考插件）；站点级关闭或检测到外部预测插件避让时完全不注册，也就不可能产生模型调用
-  ctx.effect(() => {
+  let disposeEngine: (() => void) | undefined
+  const reconcilePredictionEngine = () => {
     const disabled = isSubPluginDisabledOnDisk('codex-ui-composer', undefined, ctx)
     const decision = resolvePredictionDecision(config, ctx)
-    if (disabled || !decision.allowed) return () => {}
-    applyPredictions(ctx, config)
-    return () => {}
+    const shouldRun = !disabled && decision.allowed
+
+    if (shouldRun && !disposeEngine) {
+      disposeEngine = applyPredictions(ctx, config)
+    } else if (!shouldRun && disposeEngine) {
+      const dispose = disposeEngine
+      disposeEngine = undefined
+      dispose()
+    }
+
+    return { disabled, decision }
+  }
+
+  // 1. 注册标准预测引擎（对齐成熟参考插件）；站点级关闭或检测到外部预测插件避让时完全不注册，也就不可能产生模型调用
+  ctx.effect(() => {
+    reconcilePredictionEngine()
+    return () => {
+      const dispose = disposeEngine
+      disposeEngine = undefined
+      dispose?.()
+    }
   }, 'michengai-codex-ui: composer predictions engine')
 
   // 2. 状态端点
@@ -95,8 +116,7 @@ export function apply(ctx: Context, config?: ComposerPluginConfig): void {
       path: statusEndpoint,
       auth: 'anonymous',
       handler: (_request: any, response: any) => {
-        const disabled = isSubPluginDisabledOnDisk('codex-ui-composer', undefined, ctx)
-        const decision = resolvePredictionDecision(config, ctx)
+        const { disabled, decision } = reconcilePredictionEngine()
         response.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',
