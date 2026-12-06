@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.4.17] - 2026-12-06
+
+- **Automatically Yield Inline Predictions When Coexisting with `dsh-composer-predictions` (Issue #130)**:
+  - When the external `dsh-composer-predictions` plugin is enabled in the current profile, Codex UI now automatically yields its built-in inline input prediction and ghost-text overlay to prevent duplicate model requests and `Tab` key conflicts, while displaying a clear notice in the Composer settings card;
+  - If `dsh-composer-predictions` is later disabled or uninstalled without removing Codex UI, built-in inline predictions recover automatically without requiring a manual reset, and profile-level plugin settings to force-enable or disable built-in prediction continue to be respected across profile, global, and host configuration layers.
+- **Improve Built-In Continuation Prediction Quality**:
+  - Updated built-in continuation prompts to follow the language of the user's current draft instead of shifting to English when the draft is in another language;
+  - Filtered out suggestions that merely echo long recent assistant replies verbatim.
+- **Documentation & Third-Party Notices**:
+  - Updated all localized README guides with coexistence instructions and included `THIRD-PARTY-NOTICES.md` in the published package.
+
 ## [2.4.16] - 2026-12-03
 
 - **Restore Glass Gradient Background in macOS Mica Floating Mode (Issue #128)**:
