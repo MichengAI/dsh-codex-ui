@@ -146,6 +146,8 @@ Ações imediatas na lista de conversas: Fixar, Renomear, Marcar como não lido/
 * **Requisitos de Execução**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Aviso**: Não habilite o Codex UI e o `ds-bot` simultaneamente, pois ambos alteram os slots da barra lateral com potenciais conflitos.
+>
+> 🤝 **Coexistência de previsão**: Quando [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) estiver ativo no mesmo perfil, o Codex UI desativa automaticamente a previsão integrada para evitar chamadas duplicadas e disputas de `Tab` (os demais recursos continuam ativos). Também é possível definir `prediction: false` (ou `prediction: true` para forçar) em `codex-ui-composer` no `cordis.patch.yml`.
 
 ---
 
@@ -217,3 +219,5 @@ Combine o Codex UI com as extensões complementares oficiais para um ambiente in
 ## Licença
 
 Distribuído e licenciado sob a [Licença Apache 2.0](LICENSE).
+
+O módulo integrado de previsão de entrada incorpora e adapta código de [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) (Licença MIT). Consulte [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) para o aviso completo de direitos autorais e permissão MIT.

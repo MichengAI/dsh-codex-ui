@@ -151,6 +151,8 @@
 * **环境要求**：Node.js `^22.19.0 || >=24.0.0`，pnpm `^11.0.0`。
 
 > ⚠️ **互斥提示**：请勿同时启用 Codex UI 与 `ds-bot`。两者均重塑侧栏与主会话插槽，功能重叠。启用前请先停用或卸载另一个。
+>
+> 🤝 **输入预测共存说明**：当同一 Profile 同时安装并启用 [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) 时，Codex UI 会自动关闭内置输入预测（让位给原版插件，避免重复请求模型与 `Tab` 冲突），其余输入框增强功能保持正常；如需手动切换或显式关闭，可在 Profile 的 `cordis.patch.yml` 中为 `codex-ui-composer` 配置 `prediction: false`（或 `prediction: true` 强制覆盖）。
 
 ---
 
@@ -222,3 +224,5 @@ dsh --profile web --dump-config
 ## 许可证
 
 本项目基于 [Apache License 2.0](LICENSE) 开源协议分发与维护。
+
+其中内置输入预测模块移植并适配自 [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions)（MIT License），完整的版权与许可声明请参阅 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

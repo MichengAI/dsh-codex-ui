@@ -1,5 +1,5 @@
 /**
- * Host half of composer predictions (1:1 完整无损移植自 dsh-composer-predictions 1.2.8 原版源码)
+ * Host half of composer predictions (移植自 dsh-composer-predictions 1.2.8，并同步 1.3.0 语言约束与长回复复述过滤)
  * 包含完整的 27 个处理函数、SSE 流式引擎、超时双重信号控制器与边界防护
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -33,6 +33,9 @@ const DEFAULTS = {
 
 const REASONING_EFFORTS = new Set(['off', 'low', 'high', 'max'])
 
+/** 最短允许按复述过滤的助手回复长度；"Done" 等短答仍可能是合理的用户下一句。 */
+const ECHO_MIN_CHARS = 40
+
 const NEXT_SYSTEM_PROMPT = [
   'You are the follow-up suggestion engine inside a coding agent chat UI.',
   'You receive the tail of a conversation between a USER and an AI coding agent,',
@@ -56,6 +59,7 @@ const CONTINUE_SYSTEM_PROMPT = [
   'Write what should come next, as the user would type it.',
   'Rules:',
   '- Return up to {max} alternative continuations, most likely first, one per line.',
+  '- Write in the language of the conversation and of the draft; never switch to another language.',
   '- Continue from the end of the draft; never repeat text the draft already contains.',
   '- Start with a space only when the draft needs one before the next word.',
   '- No numbering, bullets, quotes, markdown, or explanation.',
@@ -353,8 +357,8 @@ async function runPrediction(ctx: any, options: any, cache: any, inflight: any, 
  * @returns `{ items }` on success or `{ items: [], reason }` when none is usable.
  */
 async function predict(ctx: any, options: any, session: any, sessionId: string, mode: string, draft: string, signal: AbortSignal, onDelta?: (text: string) => void, clientRoute?: any) {
-  const prompt = buildPrompt(session, options, mode, draft)
-  if (prompt === null) return { items: [], reason: 'no-conversation' }
+  const built = buildPromptContext(session, options, mode, draft)
+  if (built === null) return { items: [], reason: 'no-conversation' }
 
   const route = resolveRoute(ctx, session, options, clientRoute)
   if (route === undefined) return { items: [], reason: 'no-route' }
@@ -420,7 +424,7 @@ async function predict(ctx: any, options: any, session: any, sessionId: string, 
         throw error
       }
     }
-    const messages = [{ role: 'user', content: [{ type: 'text', text: prompt }] }]
+    const messages = [{ role: 'user', content: [{ type: 'text', text: built.prompt }] }]
     // `sessionId` 必须随请求下发：OpenCode 兼容网关按 `x-opencode-session` 头路由，
     // 缺失该头的辅助请求会被 400 拒绝（MissingSessionID），预测永远不会出现。
     for await (const chunk of call.stream({ ...call.config, messages, system, sessionId, purpose: 'composer-prediction', signal: deadline.signal })) {
@@ -446,11 +450,11 @@ async function predict(ctx: any, options: any, session: any, sessionId: string, 
   const lastBreak = truncated ? text.lastIndexOf('\n') : -1
   if (lastBreak >= 0) {
     // 优先返回完整候选；若完整行全被过滤，仍尝试保留唯一可用的末行。
-    const complete = normalizeCandidates(text.slice(0, lastBreak + 1), options.maxSuggestions, candidateDraft, cue)
+    const complete = normalizeCandidates(text.slice(0, lastBreak + 1), options.maxSuggestions, candidateDraft, cue, false, built.lastAssistant)
     if (complete.length > 0) return { items: complete }
   }
 
-  const items = normalizeCandidates(text, options.maxSuggestions, candidateDraft, cue, truncated)
+  const items = normalizeCandidates(text, options.maxSuggestions, candidateDraft, cue, truncated, built.lastAssistant)
   return items.length === 0 ? { items: [], reason: 'empty' } : { items }
 }
 
@@ -733,7 +737,7 @@ function fitReplyEntry(entry: ReplyEntry, cap: number): ReplyEntry {
  * mode) the draft as one bounded prompt.
  * @returns `null` when `next` mode has no completed assistant reply to follow.
  */
-function buildPrompt(session: any, options: any, mode: string, draft: string) {
+function buildPromptContext(session: any, options: any, mode: string, draft: string): { prompt: string; lastAssistant: string } | null {
   const picked = []
   const notes = []
   const callsById = new Map()
@@ -843,7 +847,12 @@ function buildPrompt(session: any, options: any, mode: string, draft: string) {
   } else {
     lines.push('', PREDICTION_CUES.next)
   }
-  return lines.join('\n')
+  const lastAssistant = picked.filter((message: any) => message.role === 'assistant').at(-1)?.text ?? ''
+  return { prompt: lines.join('\n'), lastAssistant }
+}
+
+function buildPrompt(session: any, options: any, mode: string, draft: string): string | null {
+  return buildPromptContext(session, options, mode, draft)?.prompt ?? null
 }
 
 function plainText(blocks: any[]) {
@@ -859,12 +868,14 @@ function clip(text: string, maximum: number) {
 }
 
 /** 清洗、去重并限制模型返回的候选。 */
-function normalizeCandidates(text: string, maximum: number, draft: string, cue = '', partialLastLine = false): string[] {
+function normalizeCandidates(text: string, maximum: number, draft: string, cue = '', partialLastLine = false, lastAssistant = ''): string[] {
   const items = []
   const seen = new Set()
   const prefix = draft === '' ? '' : draft.trimEnd()
   const prefixLower = prefix.toLocaleLowerCase()
   const cueIdentity = predictionLineIdentity(cue)
+  const echo = lastAssistant.replace(/\s+/gu, ' ').trim()
+  const echoIdentity = echo.length >= ECHO_MIN_CHARS ? predictionLineIdentity(echo) : ''
   const lines = text.split('\n')
 
   for (const [index, raw] of lines.entries()) {
@@ -900,6 +911,7 @@ function normalizeCandidates(text: string, maximum: number, draft: string, cue =
 
     const identity = predictionLineIdentity(body)
     if (identity !== originalIdentity && isPredictionPromptEcho(identity, cueIdentity, partial)) continue
+    if (echoIdentity !== '' && (identity === echoIdentity || originalIdentity === echoIdentity)) continue
     if (seen.has(identity)) continue
     seen.add(identity)
     items.push(body)

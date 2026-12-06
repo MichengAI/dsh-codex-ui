@@ -33,8 +33,19 @@ type ComposerPluginConfig = {
   /** 提取的工具活动摘要条数（0 ~ 20，默认 6） */
   maxToolNotes?: number;
 };
-/** 严格读取配置：只有显式 `false` 才关闭，其余（含未声明、类型错误）一律视为开启。 */
-declare function resolvePredictionAllowed(config: ComposerPluginConfig | undefined): boolean;
+type PredictionDecision = {
+  allowed: boolean;
+  conflictWith?: string;
+};
+/**
+ * 判定站点级是否允许启用内置输入预测：
+ * - 显式配置 `prediction: false` 时直接关闭；
+ * - 显式配置 `prediction: true` 时允许覆盖并开启；
+ * - 未显式配置时，若同 Profile 已启用 `dsh-composer-predictions` 则自动避让关闭，避免双插件同槽竞态与重复 token 消耗。
+ */
+declare function resolvePredictionDecision(config: ComposerPluginConfig | undefined, ctx?: Context): PredictionDecision;
+/** 严格读取配置并结合外部预测冲突状态判定是否允许内置预测。 */
+declare function resolvePredictionAllowed(config: ComposerPluginConfig | undefined, ctx?: Context): boolean;
 /**
  * Composer 输入框增强子组件 (Host 侧)
  * 1. 暴露 /api/michengai/dsh-codex-ui/composer (启停状态 + 预测开关状态)
@@ -42,4 +53,4 @@ declare function resolvePredictionAllowed(config: ComposerPluginConfig | undefin
  */
 declare function apply(ctx: Context, config?: ComposerPluginConfig): void;
 //#endregion
-export { ComposerPluginConfig, apply, inject, isSubPluginDisabledOnDisk, name, resolvePredictionAllowed };
+export { ComposerPluginConfig, PredictionDecision, apply, inject, isSubPluginDisabledOnDisk, name, resolvePredictionAllowed, resolvePredictionDecision };

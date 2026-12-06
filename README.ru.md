@@ -146,6 +146,8 @@
 * **Требования к окружению**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Предупреждение**: Не включайте одновременно Codex UI и `ds-bot`, так как они оба модифицируют боковую панель.
+>
+> 🤝 **Совместимость предсказания ввода**: Если в том же профиле активен [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions), Codex UI автоматически уступает место, отключая встроенное предсказание (остальные функции поля ввода сохраняются). Также можно явно задать `prediction: false` (или `prediction: true` для принудительного включения) в `codex-ui-composer` файла `cordis.patch.yml`.
 
 ---
 
@@ -217,3 +219,5 @@ dsh --profile web --dump-config
 ## Лицензия
 
 Распространяется на условиях [лицензии Apache 2.0](LICENSE).
+
+Встроенный модуль предсказания ввода использует и адаптирует код из [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) (лицензия MIT). Полный текст уведомления об авторских правах и разрешения MIT см. в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

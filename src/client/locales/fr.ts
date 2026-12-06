@@ -78,6 +78,7 @@ export const fr: Record<CodexUiKey, string> = {
   'composer.prediction': 'Prédiction de saisie en ligne',
   'composer.predictionHint': 'Désactivé, continuation seule lors d\'une pause de frappe, ou les deux ; Tab pour accepter.',
   'composer.predictionLocked': 'Désactivé dans la configuration du profil (cordis.patch.yml → codex-ui-composer prediction) ; ne peut pas être activé ici.',
+  'composer.predictionConflict': 'Extension {plugin} active détectée dans ce profil ; la prédiction intégrée s\'est automatiquement effacée pour éviter les doubles requêtes et conflits Tab (définissez prediction: true sur codex-ui-composer dans cordis.patch.yml pour forcer).',
   'composer.modeOff': 'Désactivé',
   'composer.modeContinue': 'Continuer seulement',
   'composer.modeAll': 'Prédiction et continuation',

@@ -146,6 +146,8 @@ Direkte Aktionen an jeder Konversation: Anheften, Umbenennen, Als ungelesen/gele
 * **Laufzeit-Anforderungen**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Wichtiger Hinweis**: Aktivieren Sie Codex UI und `ds-bot` nicht gleichzeitig, da beide Modifikationen an der Seitenleiste vornehmen.
+>
+> 🤝 **Koexistenz bei Eingabevorhersage**: Wenn [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) im selben Profil aktiv ist, deaktiviert Codex UI automatisch die integrierte Vorhersage, um doppelte Aufrufe und `Tab`-Konflikte zu vermeiden (weitere Composer-Erweiterungen bleiben aktiv). Optional lässt sich `prediction: false` (oder `prediction: true` zum Erzwingen) unter `codex-ui-composer` in `cordis.patch.yml` setzen.
 
 ---
 
@@ -217,3 +219,5 @@ Nutzen Sie Codex UI zusammen mit den offiziellen Begleit-Plugins für einen naht
 ## Lizenz
 
 Veröffentlicht unter der [Apache-2.0-Lizenz](LICENSE).
+
+Das integrierte Vorhersagemodul übernimmt und adaptiert Code aus [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) (MIT-Lizenz). Den vollständigen MIT-Urheberrechts- und Lizenzhinweis finden Sie in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

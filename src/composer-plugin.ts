@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { CODEX_UI_API_ENDPOINTS } from './business-api.ts'
-import { isSubPluginDisabledOnDisk as checkDisabledOnDisk } from './profile-resolver.ts'
+import { detectExternalPredictionPlugin, isSubPluginDisabledOnDisk as checkDisabledOnDisk } from './profile-resolver.ts'
 import { apply as applyPredictions } from './composer-prediction.ts'
 import { collectModelCatalog } from './composer-models.ts'
 
@@ -42,10 +42,30 @@ export type ComposerPluginConfig = {
   maxToolNotes?: number
 }
 
-/** 严格读取配置：只有显式 `false` 才关闭，其余（含未声明、类型错误）一律视为开启。 */
-export function resolvePredictionAllowed(config: ComposerPluginConfig | undefined): boolean {
-  if (config === null || typeof config !== 'object') return true
-  return config.prediction !== false
+export type PredictionDecision = {
+  allowed: boolean
+  conflictWith?: string
+}
+
+/**
+ * 判定站点级是否允许启用内置输入预测：
+ * - 显式配置 `prediction: false` 时直接关闭；
+ * - 显式配置 `prediction: true` 时允许覆盖并开启；
+ * - 未显式配置时，若同 Profile 已启用 `dsh-composer-predictions` 则自动避让关闭，避免双插件同槽竞态与重复 token 消耗。
+ */
+export function resolvePredictionDecision(config: ComposerPluginConfig | undefined, ctx?: Context): PredictionDecision {
+  if (config !== null && typeof config === 'object') {
+    if (config.prediction === false) return { allowed: false }
+    if (config.prediction === true) return { allowed: true }
+  }
+  const conflictWith = detectExternalPredictionPlugin(undefined, ctx)
+  if (conflictWith !== undefined) return { allowed: false, conflictWith }
+  return { allowed: true }
+}
+
+/** 严格读取配置并结合外部预测冲突状态判定是否允许内置预测。 */
+export function resolvePredictionAllowed(config: ComposerPluginConfig | undefined, ctx?: Context): boolean {
+  return resolvePredictionDecision(config, ctx).allowed
 }
 
 /**
@@ -55,12 +75,12 @@ export function resolvePredictionAllowed(config: ComposerPluginConfig | undefine
  */
 export function apply(ctx: Context, config?: ComposerPluginConfig): void {
   const statusEndpoint = CODEX_UI_API_ENDPOINTS.composer
-  const predictionAllowed = resolvePredictionAllowed(config)
 
-  // 1. 注册标准预测引擎（对齐成熟参考插件）；站点级关闭时完全不注册，也就不可能产生模型调用
+  // 1. 注册标准预测引擎（对齐成熟参考插件）；站点级关闭或检测到外部预测插件避让时完全不注册，也就不可能产生模型调用
   ctx.effect(() => {
     const disabled = isSubPluginDisabledOnDisk('codex-ui-composer', undefined, ctx)
-    if (disabled || !predictionAllowed) return () => {}
+    const decision = resolvePredictionDecision(config, ctx)
+    if (disabled || !decision.allowed) return () => {}
     applyPredictions(ctx, config)
     return () => {}
   }, 'michengai-codex-ui: composer predictions engine')
@@ -76,11 +96,16 @@ export function apply(ctx: Context, config?: ComposerPluginConfig): void {
       auth: 'anonymous',
       handler: (_request: any, response: any) => {
         const disabled = isSubPluginDisabledOnDisk('codex-ui-composer', undefined, ctx)
+        const decision = resolvePredictionDecision(config, ctx)
         response.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',
         })
-        response.end(JSON.stringify({ enabled: !disabled, prediction: predictionAllowed }))
+        response.end(JSON.stringify({
+          enabled: !disabled,
+          prediction: decision.allowed,
+          ...(decision.conflictWith !== undefined ? { conflictWith: decision.conflictWith } : {}),
+        }))
       },
     })
 

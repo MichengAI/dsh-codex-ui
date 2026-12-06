@@ -364,4 +364,124 @@ describe('composer-prediction: 真实宿主契约与防御回归', () => {
     expect(parsed.candidates[0]).not.toMatch(/^请帮我检查/)
     expect(parsed.candidates[0].trim()).toBe('dsh-pua 目录下的代码是否有问题')
   })
+
+  it('continue 模式系统提示词包含跟随对话与草稿语言的规则（对齐 1.3.0）', async () => {
+    let streamHandler: any = null
+    let capturedSystem = ''
+    const webServer = {
+      register: (options: any) => {
+        if (options.path === CODEX_UI_API_ENDPOINTS.composerPredictionStream) {
+          streamHandler = options.handler
+        }
+        return () => {}
+      },
+    }
+    const mockSession = {
+      seq: 1,
+      deriveMessages: () => [
+        { role: 'user', content: [{ type: 'text', text: 'Build failed.' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'The failure is in parser tests.' }] },
+      ],
+      requestHeader: () => ({ config: { provider: 'test', model: 'test' } }),
+    }
+
+    applyPredictions({
+      webServer,
+      connection: { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+      llm: {
+        prepareCall: async (config: any) => ({
+          config,
+          stream: async function* (req: any) {
+            capturedSystem = req.system
+            yield { type: 'text-delta', text: ' run the parser tests' }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          },
+        }),
+      },
+      sessions: { get: () => mockSession },
+      effect: (fn: () => unknown) => fn(),
+    } as any)
+
+    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), on: vi.fn() }
+    await streamHandler(
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        async *[Symbol.asyncIterator]() {
+          yield Buffer.from(JSON.stringify({ sessionId: 'sess_lang', mode: 'continue', draft: 'Please' }))
+        },
+      },
+      response,
+    )
+
+    expect(capturedSystem).toContain('Write in the language of the conversation and of the draft')
+  })
+
+  it('过滤原样照抄助手上一轮长回复的候选，保留短词回复（对齐 1.3.0）', async () => {
+    let jsonHandler: any = null
+    const webServer = {
+      register: (options: any) => {
+        if (options.path === CODEX_UI_API_ENDPOINTS.composerPrediction) {
+          jsonHandler = options.handler
+        }
+        return () => {}
+      },
+    }
+
+    let replyText = 'The failure is in test/parser.test.ts; the fixture expects a trailing newline.'
+    let sessionMessages = [
+      { role: 'user', content: [{ type: 'text', text: 'Check the failure.' }] },
+      { role: 'assistant', content: [{ type: 'text', text: replyText }] },
+    ]
+    const mockSession = {
+      seq: 1,
+      deriveMessages: () => sessionMessages,
+      requestHeader: () => ({ config: { provider: 'test', model: 'test' } }),
+    }
+
+    applyPredictions({
+      webServer,
+      connection: { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+      llm: {
+        prepareCall: async (config: any) => ({
+          config,
+          stream: async function* () {
+            yield { type: 'text-delta', text: replyText }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          },
+        }),
+      },
+      sessions: { get: () => mockSession },
+      effect: (fn: () => unknown) => fn(),
+    } as any)
+
+    const callJson = async () => {
+      let writtenBody = ''
+      await jsonHandler(
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          async *[Symbol.asyncIterator]() {
+            yield Buffer.from(JSON.stringify({ sessionId: 'sess_echo', mode: 'next', draft: '' }))
+          },
+        },
+        { writeHead: vi.fn(), end: (body: string) => { writtenBody = body }, on: vi.fn() },
+      )
+      return JSON.parse(writtenBody)
+    }
+
+    const longPayload = await callJson()
+    expect(longPayload.suggestions).toEqual([])
+    expect(longPayload.reason).toBe('empty')
+
+    // 短于 40 字符的助手回复（例如 "Done"）仍可能是合理的下一句
+    mockSession.seq = 2
+    replyText = 'Done'
+    sessionMessages = [
+      { role: 'user', content: [{ type: 'text', text: 'Fix the typo.' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Done' }] },
+    ]
+    const shortPayload = await callJson()
+    expect(shortPayload.suggestions).toEqual(['Done'])
+  })
 })

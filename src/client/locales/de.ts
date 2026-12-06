@@ -78,6 +78,7 @@ export const de: Record<CodexUiKey, string> = {
   'composer.prediction': 'Intelligente Eingabevorhersage',
   'composer.predictionHint': 'Aus, nur Fortsetzung bei Tipppausen oder beides; mit Tab übernehmen.',
   'composer.predictionLocked': 'In der Profilkonfiguration deaktiviert (cordis.patch.yml → codex-ui-composer prediction); kann hier nicht aktiviert werden.',
+  'composer.predictionConflict': 'Aktives {plugin} in diesem Profil erkannt; integrierte Vorhersage wurde automatisch deaktiviert, um doppelte Aufrufe und Tab-Konflikte zu vermeiden (zum Überschreiben prediction: true für codex-ui-composer in cordis.patch.yml setzen).',
   'composer.modeOff': 'Aus',
   'composer.modeContinue': 'Nur Fortsetzung',
   'composer.modeAll': 'Vorhersage & Fortsetzung',

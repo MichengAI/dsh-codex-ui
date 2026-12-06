@@ -78,6 +78,7 @@ export const pt: Record<CodexUiKey, string> = {
   'composer.prediction': 'Previsão de entrada em linha',
   'composer.predictionHint': 'Desativado, apenas continuação ao pausar, ou ambos; pressione Tab para aceitar.',
   'composer.predictionLocked': 'Desativado pela configuração do perfil (cordis.patch.yml → codex-ui-composer prediction); não pode ser ativado aqui.',
+  'composer.predictionConflict': 'Plugin {plugin} ativo detectado neste perfil; a previsão integrada cedeu automaticamente para evitar chamadas duplicadas e disputas do Tab (defina prediction: true em codex-ui-composer no cordis.patch.yml para substituir).',
   'composer.modeOff': 'Desativado',
   'composer.modeContinue': 'Apenas continuação',
   'composer.modeAll': 'Previsão e continuação',

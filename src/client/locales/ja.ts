@@ -78,6 +78,7 @@ export const ja: Record<CodexUiKey, string> = {
   'composer.prediction': 'スマート入力予測',
   'composer.predictionHint': '無効、入力停止時の続きのみ、または予測＋続きの両方。Tab で採用。',
   'composer.predictionLocked': '現在のプロファイルのプラグイン設定で無効化されています（cordis.patch.yml → codex-ui-composer の prediction）。ここでは有効にできません。',
+  'composer.predictionConflict': '同じプロファイルで {plugin} が有効なため、二重リクエストと Tab 競合を防ぐよう内蔵予測を自動無効化しました（上書きする場合は cordis.patch.yml の codex-ui-composer に prediction: true を設定）。',
   'composer.modeOff': 'オフ',
   'composer.modeContinue': '続きのみ',
   'composer.modeAll': '予測＋続き',

@@ -78,6 +78,7 @@ export const ru: Record<CodexUiKey, string> = {
   'composer.prediction': 'Интеллектуальное предсказание ввода',
   'composer.predictionHint': 'Отключено, только автодополнение при паузе, или оба варианта; Tab для принятия.',
   'composer.predictionLocked': 'Отключено в настройках профиля (cordis.patch.yml → codex-ui-composer prediction); здесь включить невозможно.',
+  'composer.predictionConflict': 'В этом профиле активен плагин {plugin}; встроенное предсказание автоматически отключено во избежание двойных вызовов и конфликтов Tab (укажите prediction: true для codex-ui-composer в cordis.patch.yml, чтобы переопределить).',
   'composer.modeOff': 'Выкл',
   'composer.modeContinue': 'Только продолжение',
   'composer.modeAll': 'Предсказание и продолжение',

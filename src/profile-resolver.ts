@@ -79,6 +79,37 @@ export function resolveCurrentProfile(ctx?: Context, customHomeDir?: string): Pr
   return { profileName, profileDir, homeDir }
 }
 
+export const EXTERNAL_PREDICTION_PLUGIN = 'dsh-composer-predictions'
+export const EXTERNAL_PREDICTION_ENTRY_ID = 'composer-predictions'
+
+/**
+ * 检测当前 Profile 是否同时安装并启用了外部输入预测插件 `dsh-composer-predictions`。
+ * 只有该包存在于当前 Profile 清单（bundles 或 dependencies）且未被 `cordis.patch.yml` 停用时才返回包名。
+ */
+export function detectExternalPredictionPlugin(homeDir?: string, ctx?: Context): string | undefined {
+  try {
+    const { profileDir } = resolveCurrentProfile(ctx, homeDir)
+    const manifestPath = join(profileDir, 'package.json')
+    if (!existsSync(manifestPath)) return undefined
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      dsh?: { profile?: { bundles?: unknown } }
+      dependencies?: unknown
+    }
+    const bundles = manifest.dsh?.profile?.bundles
+    let declared = false
+    if (Array.isArray(bundles)) {
+      declared = bundles.includes(EXTERNAL_PREDICTION_PLUGIN)
+    } else if (manifest.dependencies !== null && typeof manifest.dependencies === 'object') {
+      declared = Object.hasOwn(manifest.dependencies, EXTERNAL_PREDICTION_PLUGIN)
+    }
+    if (!declared) return undefined
+    if (isSubPluginDisabledOnDisk(EXTERNAL_PREDICTION_ENTRY_ID, homeDir, ctx)) return undefined
+    return EXTERNAL_PREDICTION_PLUGIN
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * 严格基于当前 Profile 检查 cordis.patch.yml 中是否显式配置了 disabled: true。
  * 杜绝跨 Profile 串读（绝不扫描非当前 Profile 的目录）。

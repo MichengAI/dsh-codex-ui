@@ -39,6 +39,10 @@ export function ComposerSettingsCard({ t }: ComposerSettingsCardProps): React.JS
 
   const lockedByHost = !state.hostAllowed
 
+  const lockedHint = state.conflictWith
+    ? t('composer.predictionConflict').replace('{plugin}', state.conflictWith)
+    : t('composer.predictionLocked')
+
   return (
     <div className="dcu-section-card dcu-composer-settings" aria-label={t('composer.title')}>
       <style>{SECTION_CARD_CSS + SETTINGS_ROW_CSS}</style>
@@ -51,7 +55,7 @@ export function ComposerSettingsCard({ t }: ComposerSettingsCardProps): React.JS
       <div className="dcu-settings-row">
         <div className="dcu-settings-row-label">
           <span className="dcu-settings-row-title">{t('composer.prediction')}</span>
-          <span className="dcu-settings-row-hint">{lockedByHost ? t('composer.predictionLocked') : t('composer.predictionHint')}</span>
+          <span className="dcu-settings-row-hint">{lockedByHost ? lockedHint : t('composer.predictionHint')}</span>
         </div>
         <SegmentedControl<PredictionMode>
           id="codex-ui-composer-prediction-mode"

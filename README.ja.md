@@ -146,6 +146,8 @@ Ambient Ground の拡散光グラデーションを採用した Codex Light 配�
 * **実行要件**：Node.js `^22.19.0 || >=24.0.0`、pnpm `^11.0.0`。
 
 > ⚠️ **注意事項**：Codex UI と `ds-bot` を同時に有効化しないでください。サイドバーやセッションスロットの再設計が競合します。一方を有効にする前に、もう一方を無効化またはアンインストールしてください。
+>
+> 🤝 **入力予測の共存**：同じプロファイルで [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) が有効な場合、Codex UI は二重リクエストと `Tab` 競合を避けるため内蔵予測を自動的に無効化します（履歴呼び出しや幅調整などその他の機能は維持）。`cordis.patch.yml` の `codex-ui-composer` で `prediction: false`（または強制有効化の `prediction: true`）を設定することもできます。
 
 ---
 
@@ -217,3 +219,5 @@ dsh --profile web --dump-config
 ## ライセンス
 
 [Apache License 2.0](LICENSE) に基づいて配布およびライセンスされています。
+
+内蔵の入力予測モジュールは [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions)（MIT License）のコードを取り込み・適合しています。MIT 著作権および許諾表示の全文は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) をご参照ください。

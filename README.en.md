@@ -151,6 +151,8 @@ Quick actions directly on session rows: Pin, Rename, Unread marker, Archive, For
 * **Runtime Requirements**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Notice**: Do not enable Codex UI and `ds-bot` concurrently. Both redesign sidebar and session slots with overlapping layout mechanics. Disable or uninstall one before enabling the other.
+>
+> 🤝 **Composer Predictions Coexistence**: When [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) is active in the same DSH profile, Codex UI automatically yields its built-in predictor (keeping history recall, width handles, suggestion cards, and workspace picker active) to prevent duplicate model calls and `Tab` races. You can also set `prediction: false` (or `prediction: true` to force-enable) under `codex-ui-composer` in your profile's `cordis.patch.yml`.
 
 ---
 
@@ -221,4 +223,6 @@ Pair Codex UI with the first-party companion plugins for an integrated developme
 
 ## License
 
-Distributed and licensed under the [Apache License 2.0](LICENSE).\n
+Distributed and licensed under the [Apache License 2.0](LICENSE).
+
+Built-in composer prediction code incorporates and adapts [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) (MIT License). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full MIT copyright and permission notice.

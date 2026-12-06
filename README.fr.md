@@ -146,6 +146,8 @@ Actions rapides sur chaque session : Épingler, Renommer, Marquer non lu/lu, Arc
 * **Prérequis d'Exécution** : Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Attention** : N'activez pas simultanément Codex UI et `ds-bot`. Les deux extensions modifient les emplacements de la barre latérale avec des risques d'interférence.
+>
+> 🤝 **Coexistence de la prédiction** : Lorsque [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) est actif dans le même profil, Codex UI désactive automatiquement son prédicteur intégré pour éviter les doubles requêtes et conflits `Tab` (les autres améliorations restent actives). Vous pouvez aussi définir `prediction: false` (ou `prediction: true` pour forcer) sous `codex-ui-composer` dans `cordis.patch.yml`.
 
 ---
 
@@ -217,3 +219,5 @@ Associez Codex UI aux autres extensions complémentaires pour un flux de dévelo
 ## Licence
 
 Distribué et sous licence [Apache License 2.0](LICENSE).
+
+Le module intégré de prédiction de saisie intègre et adapte du code de [`dsh-composer-predictions`](https://github.com/Stijnus/dsh-composer-predictions) (Licence MIT). Voir [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) pour la mention complète de copyright et d'autorisation MIT.

@@ -52,7 +52,7 @@ export async function checkComposerEnabled(): Promise<boolean> {
  * `explicitlyDisabled` 区分两种关闭：宿主明确回答 `{ enabled: false }`（子插件被停用）
  * 与端点不存在/不可达（404、网关未就绪）。前者不再重试，后者允许冷启有界退避。
  */
-export async function fetchComposerStatus(): Promise<{ enabled: boolean; prediction: boolean; explicitlyDisabled: boolean }> {
+export async function fetchComposerStatus(): Promise<{ enabled: boolean; prediction: boolean; explicitlyDisabled: boolean; conflictWith?: string }> {
   try {
     const response = await fetch(CODEX_UI_API_ENDPOINTS.composer, {
       headers: { Accept: 'application/json' },
@@ -61,11 +61,15 @@ export async function fetchComposerStatus(): Promise<{ enabled: boolean; predict
     if (!response.ok) return { enabled: false, prediction: false, explicitlyDisabled: false }
     const data = await response.json()
     const enabled = data?.enabled === true
+    const conflictWith = typeof data?.conflictWith === 'string' && data.conflictWith.trim() !== ''
+      ? data.conflictWith.trim()
+      : undefined
     // prediction 代表站点级配置允许与否（cordis.patch.yml 的 config.prediction），与子插件 enabled 解耦
     return {
       enabled,
       prediction: data?.prediction !== false,
       explicitlyDisabled: data?.enabled === false,
+      ...(conflictWith !== undefined ? { conflictWith } : {}),
     }
   } catch {
     return { enabled: false, prediction: false, explicitlyDisabled: false }
@@ -94,6 +98,19 @@ function installComposerStyles(doc: Document = document): () => void {
 export function observeComposerEnhancements(ctx: Context): () => void {
   let disposed = false
   let cleanActive: (() => void) | undefined
+  let registerPrediction: (() => () => void) | undefined
+  let unregisterPrediction: (() => void) | undefined
+
+  const syncPredictionSlot = (allowed: boolean): void => {
+    if (!allowed) {
+      unregisterPrediction?.()
+      unregisterPrediction = undefined
+      return
+    }
+    if (!unregisterPrediction && registerPrediction) {
+      unregisterPrediction = registerPrediction()
+    }
+  }
 
   const activate = (): (() => void) => {
     const cleaners: (() => void)[] = []
@@ -191,10 +208,11 @@ export function observeComposerEnhancements(ctx: Context): () => void {
     cleaners.push(unregisterWorkspacePicker)
 
     // 6. 智能输入预测与行内续写 (挂载于 conversation.input.overlay 插槽)
-    // `enabled` 由设置页开关与 Host 站点级配置共同决定；关闭时 overlay 自身中止请求并清空 ghost，
-    // 这里保留插槽注册以避免反复装卸 React 子树造成输入框抖动。
+    // `enabled` 由设置页开关与 Host 站点级配置共同决定；当站点级关闭或检测到外部预测插件冲突退让时，
+    // 同步注销该插槽避免与外部预测插件在同一槽位发生渲染与 Tab 按键竞争。
     function PredictionSlot(props: PropsRuntime<'conversation.input.overlay'>) {
       const prediction = useSyncExternalStore(subscribePredictionSettings, getPredictionSettingsState, getPredictionSettingsState)
+      if (!prediction.hostAllowed) return null
       return (
         <ComposerPredictionOverlay
           {...props}
@@ -207,13 +225,18 @@ export function observeComposerEnhancements(ctx: Context): () => void {
         />
       )
     }
-    const unregisterPrediction = ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+    registerPrediction = () => ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
       name: 'conversation.input.overlay',
       id: 'codex-ui-composer-prediction',
       order: 50,
       locale: NS,
     }, PredictionSlot))
-    cleaners.push(unregisterPrediction)
+    unregisterPrediction = registerPrediction()
+    cleaners.push(() => {
+      unregisterPrediction?.()
+      unregisterPrediction = undefined
+      registerPrediction = undefined
+    })
     cleaners.push(observePredictionSettings())
 
     return () => {
@@ -254,11 +277,12 @@ export function observeComposerEnhancements(ctx: Context): () => void {
     // 同步子插件启用态：与主题卡片一致，未启用时设置面板整卡不渲染
     setSubPluginEnabled(status.enabled)
     // 站点级配置先行落地：用户开关只能在其为真时生效
-    setHostPredictionAllowed(status.prediction)
+    setHostPredictionAllowed(status.prediction, status.conflictWith)
     if (status.enabled) {
       clearRetry()
       startupRetryCount = 0
       if (!cleanActive) cleanActive = activate()
+      syncPredictionSlot(status.prediction)
       return
     }
 

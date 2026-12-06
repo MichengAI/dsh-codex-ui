@@ -24,6 +24,8 @@ export interface PredictionSettingsState {
   readonly mode: PredictionMode
   /** Host 侧是否允许预测（配置未声明时默认允许）。 */
   readonly hostAllowed: boolean
+  /** 若因检测到外部预测插件而自动避让，则记录其包名。 */
+  readonly conflictWith: string | undefined
   /** 最终生效值：子插件启用且未处于 off 且 Host 允许才预测。 */
   readonly enabled: boolean
   /** 是否允许空输入框推测（next 模式）：仅在 all 模式且全局生效时启用。 */
@@ -61,6 +63,7 @@ export function parseStoredMode(raw: string | null): PredictionMode {
 let subPluginEnabled = true
 let currentMode = parseStoredMode(safeGetItem(PREDICTION_STORAGE_KEY))
 let hostAllowed = true
+let conflictWith: string | undefined = undefined
 
 function snapshot(): PredictionSettingsState {
   const effective = subPluginEnabled && hostAllowed && currentMode !== 'off'
@@ -69,6 +72,7 @@ function snapshot(): PredictionSettingsState {
     userEnabled: currentMode !== 'off',
     mode: currentMode,
     hostAllowed,
+    conflictWith,
     enabled: effective,
     nextEnabled: effective && currentMode === 'all',
     continueEnabled: effective && (currentMode === 'continue' || currentMode === 'all'),
@@ -84,6 +88,7 @@ function publish(): void {
     next.userEnabled === cached.userEnabled &&
     next.mode === cached.mode &&
     next.hostAllowed === cached.hostAllowed &&
+    next.conflictWith === cached.conflictWith &&
     next.enabled === cached.enabled &&
     next.nextEnabled === cached.nextEnabled &&
     next.continueEnabled === cached.continueEnabled
@@ -141,8 +146,9 @@ export function setPredictionEnabled(enabled: boolean): void {
 }
 
 /** Host 状态端点回报的配置位；缺省视为允许。 */
-export function setHostPredictionAllowed(allowed: boolean): void {
+export function setHostPredictionAllowed(allowed: boolean, conflictPlugin?: string): void {
   hostAllowed = allowed
+  conflictWith = allowed ? undefined : conflictPlugin
   publish()
 }
 

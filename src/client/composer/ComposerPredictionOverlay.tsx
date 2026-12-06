@@ -1,5 +1,5 @@
 /**
- * Browser half of composer predictions (1:1 完整无损移植自 dsh-composer-predictions 1.2.8 原版源码)
+ * Browser half of composer predictions (移植自 dsh-composer-predictions 1.2.8)
  * 具备经真机验证的局部坐标测量、ResizeObserver / selectionchange 监听、流式 SSE 消费器与 Tab/Alt 按键拦截
  */
 import React from 'react'
