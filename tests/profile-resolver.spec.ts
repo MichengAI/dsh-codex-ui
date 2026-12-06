@@ -135,4 +135,22 @@ describe('profile-resolver', () => {
     expect(isSubPluginDisabledOnDisk('composer-predictions', undefined, overlayCtx as never)).toBe(false)
     expect(isSubPluginDisabledOnDisk('codex-ui-composer', undefined, overlayCtx as never)).toBe(true)
   })
+
+  it('同 - insert: 块内前一项声明 disabled: true 时，不会串味到未声明 disabled 的兄弟条目', () => {
+    const qaDir = join(tempHome, 'profiles', 'qa')
+    mkdirSync(qaDir, { recursive: true })
+    writeFileSync(
+      join(qaDir, 'cordis.patch.yml'),
+      `- insert:\n    - id: plugin-a\n      disabled: true\n    - id: plugin-b\n      name: '@example/plugin-b'\n    - id: plugin-c\n      disabled: false\n`,
+    )
+    const qaCtx = {
+      get: (key: string) =>
+        key === 'profileContext'
+          ? { name: 'qa', dir: qaDir, home: tempHome, patchPath: join(qaDir, 'cordis.patch.yml') }
+          : undefined,
+    }
+    expect(isSubPluginDisabledOnDisk('plugin-a', undefined, qaCtx as never)).toBe(true)
+    expect(isSubPluginDisabledOnDisk('plugin-b', undefined, qaCtx as never)).toBe(false)
+    expect(isSubPluginDisabledOnDisk('plugin-c', undefined, qaCtx as never)).toBe(false)
+  })
 })

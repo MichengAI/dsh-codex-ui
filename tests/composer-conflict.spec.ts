@@ -217,6 +217,49 @@ describe('codex-ui-composer 与 dsh-composer-predictions 冲突检测与避让',
     expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPrediction)).toBe(false)
     expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPredictionStream)).toBe(false)
   })
+
+  it('状态端点在运行期动态注册预测路由抛错时隔离降级为 prediction: false，不因 500 牵连停用整卡', () => {
+    writeFileSync(
+      join(profileDir, 'package.json'),
+      JSON.stringify({ dsh: { profile: { bundles: ['dsh-composer-predictions'] } } }),
+      'utf8',
+    )
+    const ctx = new Context()
+    const handlers = new Map<string, (req: unknown, res: any) => unknown>()
+    ctx.provide('profileContext', {
+      name: 'qa',
+      dir: profileDir,
+      home: homeDir,
+      patchPath: join(profileDir, 'cordis.patch.yml'),
+    } as never)
+    ctx.provide('webServer', {
+      register: (route: { path: string; handler: any }) => {
+        if (route.path === CODEX_UI_API_ENDPOINTS.composerPredictionStream) {
+          throw new Error('duplicate route')
+        }
+        handlers.set(route.path, route.handler)
+        return () => {
+          handlers.delete(route.path)
+        }
+      },
+    } as never)
+
+    applyComposer(ctx)
+    writeFileSync(join(profileDir, 'cordis.patch.yml'), '- id: composer-predictions\n  disabled: true\n', 'utf8')
+
+    let status = 0
+    let body = ''
+    expect(() => {
+      handlers.get(CODEX_UI_API_ENDPOINTS.composer)!({}, {
+        writeHead: (code: number) => { status = code },
+        end: (chunk: string) => { body = chunk },
+      })
+    }).not.toThrow()
+    expect(status).toBe(200)
+    expect(JSON.parse(body)).toEqual({ enabled: true, prediction: false })
+    // 注册失败时不遗留半截的 /composer/prediction 路由
+    expect(handlers.has(CODEX_UI_API_ENDPOINTS.composerPrediction)).toBe(false)
+  })
 })
 
 describe('客户端冲突避让与设置提示', () => {

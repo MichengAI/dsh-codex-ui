@@ -97,46 +97,58 @@ export function apply(ctx: Context, config?: any): () => void {
 
   const getWebServer = () => (ctx as any).webServer ?? (ctx as any).get?.('webServer')
 
-  const disposers = [
-    ctx.effect(() => () => {
-      for (const controller of inflight) controller.abort()
-      inflight.clear()
-      cache.clear()
-    }),
-
-    ctx.effect(() => {
-      const ws = getWebServer()
-      if (!ws || typeof ws.register !== 'function') return () => {}
-      return ws.register({
-        kind: 'exact',
-        path: ENDPOINT,
-        auth: 'anonymous',
-        handler: (request: any, response: any) => serveJson(ctx, options, cache, inflight, request, response, servicesFallback),
-      })
-    }),
-
-    ctx.effect(() => {
-      const ws = getWebServer()
-      if (!ws || typeof ws.register !== 'function') return () => {}
-      return ws.register({
-        kind: 'exact',
-        path: STREAM_ENDPOINT,
-        auth: 'anonymous',
-        handler: (request: any, response: any) => serveStream(ctx, options, cache, inflight, request, response, servicesFallback),
-      })
-    }),
-  ]
-
+  const disposers: Array<(() => void) | undefined> = []
   let disposed = false
-  return () => {
+  const cleanup = () => {
     if (disposed) return
     disposed = true
     for (let i = disposers.length - 1; i >= 0; i--) {
       try {
-        if (typeof disposers[i] === 'function') disposers[i]()
+        if (typeof disposers[i] === 'function') disposers[i]!()
       } catch {}
     }
   }
+
+  try {
+    disposers.push(
+      ctx.effect(() => () => {
+        for (const controller of inflight) controller.abort()
+        inflight.clear()
+        cache.clear()
+      }),
+    )
+
+    disposers.push(
+      ctx.effect(() => {
+        const ws = getWebServer()
+        if (!ws || typeof ws.register !== 'function') return () => {}
+        return ws.register({
+          kind: 'exact',
+          path: ENDPOINT,
+          auth: 'anonymous',
+          handler: (request: any, response: any) => serveJson(ctx, options, cache, inflight, request, response, servicesFallback),
+        })
+      }),
+    )
+
+    disposers.push(
+      ctx.effect(() => {
+        const ws = getWebServer()
+        if (!ws || typeof ws.register !== 'function') return () => {}
+        return ws.register({
+          kind: 'exact',
+          path: STREAM_ENDPOINT,
+          auth: 'anonymous',
+          handler: (request: any, response: any) => serveStream(ctx, options, cache, inflight, request, response, servicesFallback),
+        })
+      }),
+    )
+  } catch (error) {
+    cleanup()
+    throw error
+  }
+
+  return cleanup
 }
 
 function resolveOptions(config: any) {

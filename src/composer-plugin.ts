@@ -82,15 +82,25 @@ export function apply(ctx: Context, config?: ComposerPluginConfig): void {
   let disposeEngine: (() => void) | undefined
   const reconcilePredictionEngine = () => {
     const disabled = isSubPluginDisabledOnDisk('codex-ui-composer', undefined, ctx)
-    const decision = resolvePredictionDecision(config, ctx)
+    let decision = resolvePredictionDecision(config, ctx)
     const shouldRun = !disabled && decision.allowed
 
     if (shouldRun && !disposeEngine) {
-      disposeEngine = applyPredictions(ctx, config)
+      try {
+        disposeEngine = applyPredictions(ctx, config)
+      } catch (error) {
+        disposeEngine = undefined
+        decision = { allowed: false, ...(decision.conflictWith !== undefined ? { conflictWith: decision.conflictWith } : {}) }
+        ctx.logger?.warn?.('[Codex UI] 动态注册预测引擎失败，已降级关闭预测：%s', error instanceof Error ? error.message : String(error))
+      }
     } else if (!shouldRun && disposeEngine) {
       const dispose = disposeEngine
       disposeEngine = undefined
-      dispose()
+      try {
+        dispose()
+      } catch (error) {
+        ctx.logger?.warn?.('[Codex UI] 注销预测引擎异常：%s', error instanceof Error ? error.message : String(error))
+      }
     }
 
     return { disabled, decision }
