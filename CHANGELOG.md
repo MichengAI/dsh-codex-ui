@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.18] - 2026-12-07
+
+- **Support DeepSeek Harness `0.2.3-alpha.4` While Preserving `0.2.2-rc.1+` Compatibility**:
+  - Fixed an issue on DeepSeek Harness `0.2.3-alpha.4` where localized workspace menus containing the new "Archive all sessions" entry (such as Japanese and Russian) could be mistaken for session menus and omit the "Pin" and "Section" actions;
+  - Kept full compatibility across `0.2.2-rc.1` and newer `0.2.x` hosts (`<0.3.0-0`), and updated the compatibility documentation across all supported README languages.
+
 ## [2.4.17] - 2026-12-06
 
 - **Automatically Yield Inline Predictions When Coexisting with `dsh-composer-predictions` (Issue #130)**:
