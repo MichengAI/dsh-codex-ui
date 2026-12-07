@@ -1648,6 +1648,78 @@ describe('工作区分区：DOM 层', () => {
     expect(sessionMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).toBeNull()
   })
 
+  it('0.2.3-alpha.4 工作区菜单含「归档所有会话」多语言文案（日/俄含セッション/сеанс）时仍正常注入置顶与分区，而会话菜单仍被拦截', async () => {
+    const mountWithMenu = async (id: string, labels: string[]) => {
+      document.body.innerHTML = ''
+      dispose?.()
+      dispose = undefined
+      mountFixture([id])
+      mount([id])
+      await waitForSync()
+
+      const menu = document.createElement('div')
+      menu.setAttribute('role', 'menu')
+      for (const label of labels) {
+        const hostRow = document.createElement('div')
+        hostRow.className = 'hostRow'
+        const hostItem = document.createElement('button')
+        hostItem.setAttribute('role', 'menuitem')
+        const iconSpan = document.createElement('span')
+        iconSpan.innerHTML = '<svg></svg>'
+        const textSpan = document.createElement('span')
+        textSpan.textContent = label
+        hostItem.append(iconSpan, textSpan)
+        hostRow.appendChild(hostItem)
+        menu.appendChild(hostRow)
+      }
+      document.body.appendChild(menu)
+      document.querySelector<HTMLButtonElement>(`button[aria-label="${id} 操作"]`)!.click()
+      await new Promise<void>(resolve => setTimeout(resolve, 40))
+      return menu
+    }
+
+    const jaWorkspaceMenu = await mountWithMenu('a', ['名前を変更', 'すべてのセッションをアーカイブ', 'ワークスペースを削除'])
+    expect(jaWorkspaceMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).not.toBeNull()
+
+    const ruWorkspaceMenu = await mountWithMenu('b', ['Переименовать', 'Архивировать все сеансы', 'Удалить рабочую область'])
+    expect(ruWorkspaceMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).not.toBeNull()
+
+    const jaSessionMenu = await mountWithMenu('c', ['セッションをピン留め', '名前を変更'])
+    expect(jaSessionMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).toBeNull()
+
+    const ruSessionMenu = await mountWithMenu('d', ['Закрепить сеанс', 'Переименовать'])
+    expect(ruSessionMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).toBeNull()
+
+    // 宿主 0.2.3+ 提供 contextMenus.active.getSnapshot() 时，非 workspace 目标直接拦截，workspace 目标放行
+    document.body.innerHTML = ''
+    dispose?.()
+    dispose = undefined
+    mountFixture(['e'])
+    let activeSnapshot: { kind?: string } | null = { kind: 'session' }
+    mount(['e'], {
+      get: (name: string) =>
+        name === 'contextMenus' ? { active: { getSnapshot: () => activeSnapshot } } : undefined,
+    })
+    await waitForSync()
+    const ctxSessionMenu = document.createElement('div')
+    ctxSessionMenu.setAttribute('role', 'menu')
+    ctxSessionMenu.innerHTML = '<div><button role="menuitem"><span><svg></svg></span><span>Rename</span></button></div>'
+    document.body.appendChild(ctxSessionMenu)
+    document.querySelector<HTMLButtonElement>('button[aria-label="e 操作"]')!.click()
+    await new Promise<void>(resolve => setTimeout(resolve, 40))
+    expect(ctxSessionMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).toBeNull()
+
+    activeSnapshot = { kind: 'workspace' }
+    ctxSessionMenu.remove()
+    const ctxWorkspaceMenu = document.createElement('div')
+    ctxWorkspaceMenu.setAttribute('role', 'menu')
+    ctxWorkspaceMenu.innerHTML = '<div><button role="menuitem"><span><svg></svg></span><span>Custom Session Action</span></button></div>'
+    document.body.appendChild(ctxWorkspaceMenu)
+    document.querySelector<HTMLButtonElement>('button[aria-label="e 操作"]')!.click()
+    await new Promise<void>(resolve => setTimeout(resolve, 40))
+    expect(ctxWorkspaceMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).not.toBeNull()
+  })
+
   it('选择分区后立刻在同步帧完成乐观 DOM 物理就位（0ms瞬间移动，老位置零残留）', async () => {
     seedSections({
       sections: [

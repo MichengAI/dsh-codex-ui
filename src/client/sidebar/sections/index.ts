@@ -253,6 +253,18 @@ function blockOf(row: Element, list: HTMLElement): HTMLElement | null {
  */
 let activeInstance: (() => void) | undefined
 
+/** 宿主 0.2.3-alpha.4+ 在工作区菜单新增「归档所有会话」；日/俄文案含「セッション」「сеанс」，不可误判为会话菜单。 */
+const WORKSPACE_ARCHIVE_ALL_SESSIONS_LABELS = new Set([
+  '归档所有会话',
+  'Archive all sessions',
+  'すべてのセッションをアーカイブ',
+  'Archivar todas las sesiones',
+  'Archiver toutes les sessions',
+  'Alle Sitzungen archivieren',
+  'Архивировать все сеансы',
+  'Arquivar todas as sessões',
+])
+
 export function observeWorkspaceSections(
   ctx: ClientContext,
   translate?: (key: string, fallback?: string) => string,
@@ -2084,24 +2096,43 @@ export function observeWorkspaceSections(
       return
     }
 
-    // 严密防线：若候选菜单包含「置顶会话」「分叉会话」「删除会话」「Session ID」等会话特有操作，
-    // 判定为会话菜单，绝对不注入置顶与分区！此选项专属项目文件夹。
-    const menuItemsText = Array.from(menu.querySelectorAll('button[role="menuitem"]'))
-      .map(b => b.textContent ?? '')
-      .join(' ')
-    if (
-      menuItemsText.includes('置顶会话') ||
-      menuItemsText.includes('分叉会话') ||
-      menuItemsText.includes('删除会话') ||
-      menuItemsText.includes('Session ID') ||
-      menuItemsText.includes('移动到工作区') ||
-      /\b(session|fork|sitzung|séance|сесси|сеанс|sessão|sesión)\b/i.test(menuItemsText) ||
-      menuItemsText.includes('セッション') ||
-      menuItemsText.includes('сеанс') ||
-      menuItemsText.includes('sesión')
-    ) {
+    // 严密防线：优先读取宿主 0.2.3+ 原生 contextMenus.active 目标类型；若不可用（0.2.2 宿主或纯 DOM 场景），
+    // 再检查菜单项文案，剔除工作区「归档所有会话」多语言文案后判定是否为会话菜单。此选项专属项目文件夹。
+    let activeKind: string | undefined
+    try {
+      const menusService = (ctx as unknown as { get?: (name: string) => unknown }).get?.('contextMenus') as
+        | { active?: { getSnapshot?: () => { kind?: string } | null } }
+        | undefined
+      const snapshot = menusService?.active?.getSnapshot?.()
+      if (snapshot !== null && snapshot !== undefined && typeof snapshot.kind === 'string') {
+        activeKind = snapshot.kind
+      }
+    } catch {
+      // 旧版宿主或测试替身未提供 contextMenus.active 时回退下方的 DOM 文案判定。
+    }
+    if (activeKind !== undefined && activeKind !== 'workspace') {
       assigningWorkspaceId = undefined
       return
+    }
+    if (activeKind !== 'workspace') {
+      const menuItemsText = Array.from(menu.querySelectorAll('button[role="menuitem"]'))
+        .map(b => (b.textContent ?? '').replace(/\s+/g, ' ').trim())
+        .filter(label => !WORKSPACE_ARCHIVE_ALL_SESSIONS_LABELS.has(label))
+        .join(' ')
+      if (
+        menuItemsText.includes('置顶会话') ||
+        menuItemsText.includes('分叉会话') ||
+        menuItemsText.includes('删除会话') ||
+        menuItemsText.includes('Session ID') ||
+        menuItemsText.includes('移动到工作区') ||
+        /\b(session|fork|sitzung|séance|сесси|сеанс|sessão|sesión)\b/i.test(menuItemsText) ||
+        menuItemsText.includes('セッション') ||
+        menuItemsText.includes('сеанс') ||
+        menuItemsText.includes('sesión')
+      ) {
+        assigningWorkspaceId = undefined
+        return
+      }
     }
     const reference = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
       button => button.closest('[role="menu"]') === menu,
