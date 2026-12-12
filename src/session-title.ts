@@ -245,9 +245,8 @@ export function assembleSessionTitle(type: string, theme: string, locale?: Sessi
 
 export function shouldSkipAutoTitle(session: SessionTitleTarget): boolean {
   const origin = session.origin ?? session.header?.origin
-  return session.id.startsWith(AUTOMATION_SESSION_PREFIX)
-    || session.id.startsWith(CHANNEL_SESSION_PREFIX)
-    || origin === 'subagent'
-    || origin === 'side'
-    || (session.header?.parentSession !== undefined && session.header.parentSession !== '')
+  if (session.id.startsWith(AUTOMATION_SESSION_PREFIX) || session.id.startsWith(CHANNEL_SESSION_PREFIX)) return true
+  if (origin === 'subagent' || origin === 'side') return true
+  if (origin === 'rewind') return false
+  return session.header?.parentSession !== undefined && session.header.parentSession !== ''
 }

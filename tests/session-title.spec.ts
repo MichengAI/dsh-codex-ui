@@ -125,7 +125,11 @@ describe('shouldSkipAutoTitle', () => {
     expect(shouldSkipAutoTitle({ id: 'child', header: { parentSession: 'parent' } })).toBe(true)
   })
 
-  test('普通新会话可以自动命名', () => {
+  test('普通新会话与 rewind 子会话可以自动命名', () => {
     expect(shouldSkipAutoTitle({ id: 'session-1' })).toBe(false)
+    expect(shouldSkipAutoTitle({ id: 'child-rewind', origin: 'rewind', header: { parentSession: 'parent' } })).toBe(false)
+    expect(shouldSkipAutoTitle({ id: 'child-rewind', header: { origin: 'rewind', parentSession: 'parent' } })).toBe(false)
+    expect(shouldSkipAutoTitle({ id: 'dsh-automation-session-2', origin: 'rewind', header: { parentSession: 'parent' } })).toBe(true)
+    expect(shouldSkipAutoTitle({ id: 'im:discord:dm:1:x', origin: 'rewind', header: { parentSession: 'parent' } })).toBe(true)
   })
 })

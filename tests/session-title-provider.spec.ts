@@ -369,3 +369,15 @@ test('会话标题请求对齐官方 4096 预算，防止推理模型被思考 t
   expect(prepareOptions[0]?.maxTokens).toBe(4096)
   expect(streamOptions[0]?.reasoningEffort).toBe('low')
 })
+
+test('携带 origin=rewind 与 parentSession 的回退会话不会误跳过命名', async () => {
+  const providers: Provider[] = []
+  registerSessionTitleProvider(host({
+    sessionTitle: { register: provider => { providers.push(provider); return () => {} } },
+    llm: { stream: () => textStream('优化｜回退后继续重构') },
+  }))
+  const result = await providers[0]!.generate(
+    request({ id: 'rewind-child', origin: 'rewind', header: { origin: 'rewind', parentSession: 'source-1' } }, '回退后继续重构'),
+  )
+  expect(result.title).toBe(`${SESSION_TITLE_EMOJI.optimize} 优化｜回退后继续重构`)
+})
