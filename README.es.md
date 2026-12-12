@@ -142,7 +142,7 @@ Acciones inmediatas en cada conversación: Fijar, Renombrar, Marcar como no leí
 ## Compatibilidad del Host
 
 * **Versiones Soportadas**: Familias DeepSeek Harness `0.2.x` y `0.3.x` (`>=0.2.2-rc.1 <0.4.0-0`);
-* **Compilaciones Verificadas**: `0.3.0-alpha.1` superó todas las pruebas unitarias, contratos DOM/estilo y la verificación E2E en navegador sobre host real aislado; en la línea `0.2.x`, `0.2.2-rc.1`, `0.2.2-rc.5` y `0.2.3-alpha.4` fueron verificadas en ciclos anteriores (otras compilaciones intermedias del rango permanecen compatibles sin re-ejecución individual en este ciclo);
+* **Compilaciones Verificadas**: `0.3.0-rc.1` superó todas las pruebas unitarias, contratos DOM/estilo y la verificación E2E en navegador sobre host real aislado (la vista previa temprana `0.3.0-alpha.1` de la misma generación superó las mismas pruebas en el ciclo anterior); en la línea `0.2.x`, `0.2.2-rc.1`, `0.2.2-rc.5` y `0.2.3-alpha.4` fueron verificadas en ciclos anteriores (otras compilaciones intermedias del rango permanecen compatibles sin re-ejecución individual en este ciclo);
 * **Requisitos de Entorno**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Aviso**: No active simultáneamente Codex UI y `ds-bot`. Ambos rediseñan ranuras de la barra lateral con mecánicas que pueden solaparse.

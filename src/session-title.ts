@@ -247,6 +247,10 @@ export function shouldSkipAutoTitle(session: SessionTitleTarget): boolean {
   const origin = session.origin ?? session.header?.origin
   if (session.id.startsWith(AUTOMATION_SESSION_PREFIX) || session.id.startsWith(CHANNEL_SESSION_PREFIX)) return true
   if (origin === 'subagent' || origin === 'side') return true
+  // 回退（rewind）子会话是「替代原会话」的常规会话，不是后台线程，命名语义与普通会话一致。
+  // 前瞻适配：0.3.0 宿主把它创建成 seeded Session，`first-prompt` provider 当前不会被调度
+  // （宿主 dsh-session-title 的自动调度条件含 `!session.header.isSeeded`），命名由 rewind 调用方
+  // 负责；这里保留放行，等宿主开放 seeded 会话命名钩子后即生效。
   if (origin === 'rewind') return false
   return session.header?.parentSession !== undefined && session.header.parentSession !== ''
 }

@@ -142,7 +142,7 @@ Actions rapides sur chaque session : Épingler, Renommer, Marquer non lu/lu, Arc
 ## Compatibilité avec l'Hôte
 
 * **Générations Prises en Charge** : Familles DeepSeek Harness `0.2.x` et `0.3.x` (`>=0.2.2-rc.1 <0.4.0-0`) ;
-* **Versions Validées** : `0.3.0-alpha.1` a réussi l'ensemble des tests unitaires, contrats DOM/style et la validation E2E sur hôte réel isolé ; sur la branche `0.2.x`, `0.2.2-rc.1`, `0.2.2-rc.5` et `0.2.3-alpha.4` ont été validées lors des cycles précédents (les autres préversions intermédiaires de la plage restent prises en charge sans ré-exécution individuelle sur ce cycle) ;
+* **Versions Validées** : `0.3.0-rc.1` a réussi l'ensemble des tests unitaires, contrats DOM/style et la validation E2E sur hôte réel isolé (la préversion `0.3.0-alpha.1` de la même génération avait passé les mêmes validations au cycle précédent) ; sur la branche `0.2.x`, `0.2.2-rc.1`, `0.2.2-rc.5` et `0.2.3-alpha.4` ont été validées lors des cycles précédents (les autres préversions intermédiaires de la plage restent prises en charge sans ré-exécution individuelle sur ce cycle) ;
 * **Prérequis d'Exécution** : Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Attention** : N'activez pas simultanément Codex UI et `ds-bot`. Les deux extensions modifient les emplacements de la barre latérale avec des risques d'interférence.
