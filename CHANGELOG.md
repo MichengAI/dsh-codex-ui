@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.19] - 2026-12-13
+
+- **Support DeepSeek Harness `0.3.x` Hosts**:
+  - Codex UI can now be installed and enabled on DeepSeek Harness `0.3.0-rc.1` and the rest of the `0.3.x` line; these hosts previously refused to load the plugin because of its version requirement;
+  - Sidebar sessions, native settings, conversation styling, and composer enhancements behave the same as on `0.2.x`, and the compatibility matrix covers `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4`, and `0.3.0-rc.1`;
+  - Updated the host support notes in every supported README language.
+
 ## [2.4.18] - 2026-12-07
 
 - **Support DeepSeek Harness `0.2.3-alpha.4` While Preserving `0.2.2-rc.1+` Compatibility**:
