@@ -8,10 +8,10 @@
  * 始终常驻的入口；Claude Style 搜索是直接操作，放在面板导航前。
  * 'dsh-claude-style.search' 源自 dsh-claude-style packages/client/src/features/search/search-trigger.ts (SEARCH_PANEL_ID)。
  */
-export const FIXED_PANEL_IDS = ['dsh-claude-style.search', 'plugins'] as const
+export const FIXED_PANEL_IDS = ['dsh-claude-style.search'] as const
 
-/** 首次使用时默认常驻的入口（除固定入口外全部收入更多）。 */
-export const DEFAULT_PINNED: readonly string[] = []
+/** 没有保存位置时默认常驻，用户可自由调整。 */
+export const DEFAULT_PINNED: readonly string[] = ['plugins']
 
 export const SIDEBAR_LAYOUT_KEY = 'michengai.codex-ui.sidebar-layout.v1'
 
@@ -55,7 +55,7 @@ export const isFixed = (id: string): boolean => (FIXED_PANEL_IDS as readonly str
  * 把已保存布局与当前实际注册的入口对齐：
  * - 固定入口由宿主恒定渲染，不写入布局数据；
  * - 保存过但已消失的入口丢弃；
- * - 新出现的入口追加到更多末尾，不打断用户已有顺序；
+ * - 未记录位置的默认常驻入口放在常驻区开头，其他新入口追加到更多末尾；
  * - 同一入口不会同时出现在两个分区。
  */
 export function normalizeLayout(saved: SidebarLayout | undefined, availableIds: readonly string[]): SidebarLayout {
@@ -75,6 +75,11 @@ export function normalizeLayout(saved: SidebarLayout | undefined, availableIds: 
     seen.add(id)
     more.push(id)
   }
+
+  // 旧版不保存「插件」的位置。只有两个分区都没记录时，才补回原来的常驻位置。
+  const defaults = DEFAULT_PINNED.filter(id => available.has(id) && !seen.has(id))
+  pinned.unshift(...defaults)
+  for (const id of defaults) seen.add(id)
 
   for (const id of availableIds) {
     if (isFixed(id) || seen.has(id)) continue

@@ -335,6 +335,15 @@ export const SIDEBAR_CSS = `
   box-sizing: border-box;
 }
 
+/* 空常驻区的落点替代「更多」按钮及其行间距，避免起拖时推移源按钮，导致 Chromium 取消拖动。 */
+.dcu-sb-pinned-section > .dcu-sb-empty-drop-hint {
+  height: 36px;
+}
+
+.dcu-sb-pinned-section:has(> .dcu-sb-empty-drop-hint) + .dcu-sb-more-section > .dcu-sb-more-trigger {
+  display: none;
+}
+
 .dcu-sb-divider {
   height: 0.5px;
   background: var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.08));

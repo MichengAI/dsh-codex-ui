@@ -63,7 +63,7 @@ describe('SidebarNav 组件与交互测试', () => {
     return { ctx, selectPanel, startSession }
   }
 
-  it('渲染新会话按钮、固定插件项与收入更多的项', async () => {
+  it('渲染新会话按钮、默认常驻的可拖动插件项与收入更多的项', async () => {
     const { ctx } = createMockCtx()
     const root = createRoot(container)
 
@@ -76,12 +76,12 @@ describe('SidebarNav 组件与交互测试', () => {
     expect(newSessionBtn).not.toBeNull()
     expect(newSessionBtn?.getAttribute('aria-label')).toBe('新会话')
 
-    // 固定项 plugins (处于常驻区，且 draggable 为 false)
+    // 插件默认常驻，允许用户拖走。
     const pinnedSection = container.querySelector('[data-zone="pinned"]')
     expect(pinnedSection).not.toBeNull()
     const pluginsBtn = pinnedSection?.querySelector('[aria-label="插件管理"]') as HTMLElement
     expect(pluginsBtn).not.toBeNull()
-    expect(pluginsBtn.draggable).toBe(false)
+    expect(pluginsBtn.draggable).toBe(true)
 
     // 更多区
     const moreTrigger = container.querySelector('.dcu-sb-more-trigger') as HTMLElement
@@ -89,6 +89,124 @@ describe('SidebarNav 组件与交互测试', () => {
     expect(moreTrigger.getAttribute('aria-expanded')).toBe('false')
 
     root.unmount()
+  })
+
+  it('插件可收入更多，重新打开侧栏后能拖回空的常驻区', async () => {
+    const { ctx, selectPanel } = createMockCtx()
+    const root = createRoot(container)
+    const panel = (zone: string) => container.querySelector<HTMLButtonElement>(`[data-zone="${zone}"] [data-dcu-panel-id="plugins"]`)
+    const more = () => container.querySelector<HTMLButtonElement>('.dcu-sb-more-trigger')!
+    const drag = async (source: HTMLElement, target: () => Element | null) => {
+      const dataTransfer = { setData: vi.fn(), getData: () => 'plugins', effectAllowed: 'move' }
+      const dispatch = (node: Element, type: string) => {
+        node.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer }))
+      }
+      await act(async () => dispatch(source, 'dragstart'))
+      const destination = target()
+      expect(destination).not.toBeNull()
+      await act(async () => {
+        dispatch(destination!, 'dragover')
+        dispatch(destination!, 'drop')
+      })
+    }
+
+    try {
+      await act(async () => root.render(createElement(SidebarNav, { ctx: ctx as never })))
+      await drag(panel('pinned')!, more)
+      expect(panel('pinned')).toBeNull()
+      expect(panel('more')).not.toBeNull()
+      await act(async () => root.render(null))
+      await act(async () => root.render(createElement(SidebarNav, { ctx: ctx as never })))
+      expect(panel('pinned')).toBeNull()
+      expect(more().getAttribute('aria-expanded')).toBe('false')
+      await act(async () => more().click())
+      await act(async () => panel('more')!.click())
+      expect(selectPanel).toHaveBeenCalledWith('plugins')
+      const hint = () => container.querySelector('[data-zone="pinned"] .dcu-sb-empty-drop-hint')
+      expect(hint()).toBeNull()
+      await drag(panel('more')!, hint)
+      expect(hint()).toBeNull()
+      expect(panel('pinned')).not.toBeNull()
+      expect(panel('more')).toBeNull()
+      expect(JSON.parse(localStorage.getItem(SIDEBAR_LAYOUT_KEY)!)).toEqual({ pinned: ['plugins'], more: ['skills', 'im'] })
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
+  it('拖回空常驻区时落点借用更多按钮的位置，取消后恢复按钮和原布局', async () => {
+    const { ctx } = createMockCtx()
+    const root = createRoot(container)
+    const style = document.createElement('style')
+    style.textContent = SIDEBAR_CSS
+    document.head.appendChild(style)
+    try {
+      const initialLayout = { pinned: [], more: ['plugins', 'skills', 'im'] }
+      await act(async () => root.render(createElement(SidebarNav, { ctx: ctx as never, initialLayout })))
+      const more = container.querySelector<HTMLButtonElement>('.dcu-sb-more-trigger')!
+      await act(async () => more.click())
+      const source = container.querySelector<HTMLElement>('[data-zone="more"] [data-dcu-panel-id="plugins"]')!
+      await act(async () => { source.dispatchEvent(new Event('dragstart', { bubbles: true })) })
+      expect(getComputedStyle(more).display).toBe('none')
+      await act(async () => { source.dispatchEvent(new Event('dragend', { bubbles: true })) })
+      expect(getComputedStyle(more).display).not.toBe('none')
+      expect(container.querySelector('.dcu-sb-empty-drop-hint')).toBeNull()
+      expect(container.querySelector('[data-zone="more"] [data-dcu-panel-id="plugins"]')).toBe(source)
+      expect(localStorage.getItem(SIDEBAR_LAYOUT_KEY)).toBeNull()
+    } finally {
+      await act(async () => root.unmount())
+      style.remove()
+    }
+  })
+
+  it.each([
+    { action: '等待加载', drag: false, pinned: ['im'], more: ['plugins', 'skills'] },
+    { action: '先拖动技能', drag: true, pinned: ['im', 'skills'], more: ['plugins'] },
+  ])('插件入口晚于侧栏注册时仍按已保存的位置显示（$action）', async ({ drag, pinned, more }) => {
+    const { ctx } = createMockCtx()
+    const panels = ctx.slots.entriesOfSlot('sidebar.panellist')
+    const plugins = panels.shift()!
+    let syncPanels: (() => void) | undefined
+    const slots = {
+      ...ctx.slots,
+      subscribe: (_slot: string, listener: () => void) => {
+        syncPanels = listener
+        return vi.fn()
+      },
+    }
+    localStorage.setItem(SIDEBAR_LAYOUT_KEY, JSON.stringify({ pinned: ['im'], more: ['plugins', 'skills'] }))
+    const root = createRoot(container)
+    const onLayoutChange = vi.fn()
+    const props = { ctx: { ...ctx, slots } as never, onLayoutChange }
+    const ids = (zone: string) => [...container.querySelectorAll<HTMLElement>(`[data-zone="${zone}"] [data-dcu-panel-id]`)]
+      .map(item => item.dataset.dcuPanelId)
+    try {
+      await act(async () => root.render(createElement(SidebarNav, props)))
+      expect(container.querySelector('[data-dcu-panel-id="plugins"]')).toBeNull()
+      if (drag) {
+        await act(async () => container.querySelector<HTMLButtonElement>('.dcu-sb-more-trigger')!.click())
+        const dataTransfer = { setData: vi.fn(), getData: () => 'skills', effectAllowed: 'move' }
+        const dispatch = (selector: string, type: string) => {
+          const event = new Event(type, { bubbles: true, cancelable: true })
+          container.querySelector(selector)!.dispatchEvent(Object.assign(event, { dataTransfer }))
+        }
+        await act(async () => dispatch('[data-dcu-panel-id="skills"]', 'dragstart'))
+        await act(async () => dispatch('[data-zone="pinned"]', 'drop'))
+        expect(ids('pinned')).toEqual(pinned)
+        expect(ids('more')).toEqual([])
+        expect(JSON.parse(localStorage.getItem(SIDEBAR_LAYOUT_KEY)!)).toEqual({ pinned, more })
+        expect(onLayoutChange).toHaveBeenCalledWith({ pinned, more })
+      }
+      panels.push(plugins)
+      await act(async () => syncPanels!())
+      expect(ids('more')).toEqual(more)
+      await act(async () => root.render(null))
+      await act(async () => root.render(createElement(SidebarNav, props)))
+      expect(ids('pinned')).toEqual(pinned)
+      expect(ids('more')).toEqual(more)
+    } finally {
+      await act(async () => root.unmount())
+    }
   })
 
   it('点击更多可展开与收缩折叠面板', async () => {
@@ -362,8 +480,8 @@ describe('SidebarNav 组件与交互测试', () => {
       rowB.dispatchEvent(dropEvent)
     })
 
-    // A 移到 B 后，期望准确为 ['b', 'a', 'c']
-    expect(savedLayout?.pinned).toEqual(['b', 'a', 'c'])
+    // A 移到 B 后，插件仍在原位置。
+    expect(savedLayout?.pinned).toEqual(['plugins', 'b', 'a', 'c'])
 
     root.unmount()
   })
@@ -454,11 +572,11 @@ describe('SidebarNav 组件与交互测试', () => {
     root.unmount()
   })
 
-  it('拖拽首项向上至固定插件或其自身上半区时，指示线保持在最上方，绝不跳到下方', async () => {
+  it('拖拽首项向上至固定搜索或其自身上半区时，指示线保持在最上方，绝不跳到下方', async () => {
     const { ctx } = createMockCtx({
       slots: {
         entriesOfSlot: vi.fn(() => [
-          { options: { id: 'plugins', label: '插件管理' } },
+          { options: { id: 'dsh-claude-style.search', label: '搜索' } },
           { options: { id: 'archive', label: '归档会话' } },
           { options: { id: 'expert', label: '专家' } },
           { options: { id: 'im', label: 'IM助理' } },
@@ -475,7 +593,8 @@ describe('SidebarNav 组件与交互测试', () => {
       }))
     })
 
-    const pluginsBtn = container.querySelector('[data-dcu-panel-id="plugins"]') as HTMLElement
+    const searchBtn = container.querySelector('[data-dcu-panel-id="dsh-claude-style.search"]') as HTMLElement
+    expect(searchBtn.draggable).toBe(false)
     const archiveBtn = container.querySelector('[data-dcu-panel-id="archive"]') as HTMLElement
     const expertBtn = container.querySelector('[data-dcu-panel-id="expert"]') as HTMLElement
 
@@ -492,11 +611,11 @@ describe('SidebarNav 组件与交互测试', () => {
       archiveBtn.dispatchEvent(dragStartEvent)
     })
 
-    // 1. 悬停在固定插件行 plugins 上
+    // 1. 悬停在固定搜索行上
     await act(async () => {
       const dragOverEvent = new Event('dragover', { bubbles: true })
       Object.defineProperty(dragOverEvent, 'dataTransfer', { value: { dropEffect: 'move' } })
-      pluginsBtn.dispatchEvent(dragOverEvent)
+      searchBtn.dispatchEvent(dragOverEvent)
     })
 
     // 指示线必须在 archive 顶部，绝不能跳到下方的 expert
@@ -982,7 +1101,7 @@ describe('observeSidebarNav 挂载与回退生命周期', () => {
     const pinnedBtns = [...(managedContainer?.querySelectorAll('[data-zone="pinned"] [data-dcu-panel-id]') ?? [])].map(
       el => el.getAttribute('data-dcu-panel-id'),
     )
-    expect(pinnedBtns).toEqual(['plugins', 'im'])
+    expect(pinnedBtns).toEqual(['im', 'plugins'])
 
     // 非侧栏面板拖拽时，外部 drop 事件不得被 NewSessionButton 拦截
     const externalDrop = new Event('drop', { bubbles: true, cancelable: true })

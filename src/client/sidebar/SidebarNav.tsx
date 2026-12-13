@@ -107,7 +107,7 @@ function useNativeDragAcceptance(isDraggingGetter: () => boolean) {
 
 /**
  * 独立的 React 侧栏导航组件：
- * - 接管新会话行、固定常驻区（如 plugins）、用户常驻区与折叠“更多”区；
+ * - 接管新会话行、固定搜索入口、可拖动的常驻区与折叠的「更多」区；
  * - 原位折叠动画与键盘无障碍管理；
  * - 采用指针手势（Pointer Drag）驱动双向排序与跨区移动，全面规避 Electron HTML5 OS 拖拽拦截；
  * - 鼠标移上去呈现优雅的圆角胶囊形态。
@@ -171,37 +171,24 @@ export const SidebarNav: FC<SidebarNavProps> = ({ ctx, onLayoutChange, initialLa
   // 2. 布局模型状态管理
   const availableIds = useMemo(() => panels.map(p => p.id), [panels])
 
-  const [layout, setLayout] = useState<SidebarLayout>(() => {
-    if (initialLayout) return normalizeLayout(initialLayout, availableIds)
+  const [savedLayout, setSavedLayout] = useState<SidebarLayout | undefined>(() => {
+    if (initialLayout) return initialLayout
     try {
       const stored = typeof localStorage !== 'undefined' ? localStorage.getItem(SIDEBAR_LAYOUT_KEY) : null
-      return normalizeLayout(parseLayout(stored), availableIds)
+      return parseLayout(stored)
     } catch {
-      return normalizeLayout(undefined, availableIds)
+      return undefined
     }
   })
 
+  // 宿主可能分批注册入口，只过滤当前显示的布局，保留晚到入口的保存位置。
+  const layout = useMemo(() => normalizeLayout(savedLayout, availableIds), [savedLayout, availableIds])
   const layoutRef = useRef(layout)
   layoutRef.current = layout
 
-  // 当可用面板增删时，对齐布局
-  useEffect(() => {
-    setLayout(prev => {
-      const next = normalizeLayout(prev, availableIds)
-      if (
-        next.pinned.length === prev.pinned.length &&
-        next.more.length === prev.more.length &&
-        next.pinned.every((id, i) => id === prev.pinned[i]) &&
-        next.more.every((id, i) => id === prev.more[i])
-      ) {
-        return prev
-      }
-      return next
-    })
-  }, [availableIds])
-
   const persistLayout = useCallback(
     (nextLayout: SidebarLayout) => {
+      setSavedLayout(nextLayout)
       try {
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem(SIDEBAR_LAYOUT_KEY, serializeLayout(nextLayout))
@@ -336,8 +323,11 @@ export const SidebarNav: FC<SidebarNavProps> = ({ ctx, onLayoutChange, initialLa
       zone: 'pinned' | 'more',
       target: string,
     ) => {
-      if (!draggedId || isFixed(draggedId)) return
-      const currentLayout = layoutRef.current
+      if (!draggedId || isFixed(draggedId) || !availableIds.includes(draggedId)) return
+      // 按目标入口定位，在完整布局中移动，避免拖动时覆盖尚未加载的入口及其顺序。
+      const currentLayout = savedLayout
+        ? normalizeLayout(savedLayout, [...availableIds, ...savedLayout.pinned, ...savedLayout.more])
+        : layoutRef.current
 
       // 1. 投放至“更多”触发器上 -> 收纳进更多分区末尾
       if (target === '__more_trigger__') {
@@ -346,7 +336,6 @@ export const SidebarNav: FC<SidebarNavProps> = ({ ctx, onLayoutChange, initialLa
           zone: 'more',
           index: currentLayout.more.filter(id => id !== draggedId).length,
         })
-        setLayout(next)
         persistLayout(next)
         setMoreOpen(true)
         return
@@ -364,7 +353,6 @@ export const SidebarNav: FC<SidebarNavProps> = ({ ctx, onLayoutChange, initialLa
           zone,
           index: targetList.length,
         })
-        setLayout(next)
         persistLayout(next)
         if (zone === 'more') setMoreOpen(true)
         return
@@ -378,11 +366,10 @@ export const SidebarNav: FC<SidebarNavProps> = ({ ctx, onLayoutChange, initialLa
       const targetIdx = targetList.indexOf(target)
       const index = targetIdx !== -1 ? targetIdx : targetList.length
       const next = moveEntry(currentLayout, { id: draggedId, zone, index })
-      setLayout(next)
       persistLayout(next)
       if (zone === 'more') setMoreOpen(true)
     },
-    [persistLayout],
+    [availableIds, savedLayout, persistLayout],
   )
 
   const handleDragStart = useCallback((e: ReactDragEvent<HTMLElement>, id: string, label: string) => {
@@ -558,6 +545,12 @@ export const SidebarNav: FC<SidebarNavProps> = ({ ctx, onLayoutChange, initialLa
         onDragOver={e => handleDragOverZone(e, 'pinned')}
         onDrop={e => handleDropZone(e, 'pinned')}
       >
+        {/* 最后一个常驻项被收起后，拖动时为零高度的常驻区提供落点。 */}
+        {draggingId && fixedPanels.length === 0 && userPinnedPanels.length === 0 && (
+          <div className="dcu-sb-empty-drop-hint" aria-hidden="true">
+            {panelMap.get(draggingId)?.label}
+          </div>
+        )}
         {/* 固定项（不可拖动，但支持作为放置落点） */}
         {fixedPanels.map((panel, index) => {
           const active = activePanelId === panel.id
