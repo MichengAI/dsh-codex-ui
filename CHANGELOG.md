@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.20] - 2026-12-13
+
+- **Reorder Plugins in the sidebar** ([#132](https://github.com/MichengAI/dsh-codex-ui/issues/132))
+  - Plugins stays pinned by default. You can now drag it into More, reorder it, or drag it back even when the pinned area is empty.
+  - The web and desktop apps each remember their own layout. Moving an item while the sidebar is loading keeps the saved positions of items that have yet to appear.
+
 ## [2.4.19] - 2026-12-13
 
 - **Support DeepSeek Harness `0.3.x` Hosts**:
