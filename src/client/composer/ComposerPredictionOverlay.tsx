@@ -46,8 +46,9 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
       // 实色背景会盖住闪烁的插入光标，让输入框看起来像失焦。
       background: 'transparent',
       // 与插入光标保留间距，提示文字不与光标重叠；统一拆写内边距避免 React 混用简写导致重渲染丢失。
+      // 右侧 6px 与 box.right（最小 8px）合计 14px，与输入区左侧 14px 保持对称，避免 Tab 键帽贴边。
       paddingTop: '0px',
-      paddingRight: '0px',
+      paddingRight: '6px',
       paddingBottom: '0px',
       paddingLeft: '2px',
       overflow: 'hidden',
@@ -88,9 +89,13 @@ const NO_GHOST = { mode: 'next', items: [] as string[], index: 0, stream: '', ac
 
     const KEYCAP_STYLE = {
       flex: 'none',
+      // 显式继承宿主 UI 字体，避免浏览器对 <kbd> 默认回退到 monospace 等宽字体。
+      fontFamily: 'inherit',
+      fontWeight: 400,
+      letterSpacing: '0',
       fontSize: '11px',
       lineHeight: '16px',
-      padding: '0 5px',
+      padding: '0 6px',
       borderRadius: '4px',
       border: '1px solid var(--dsw-alias-border-l2)',
       color: 'var(--dsw-alias-label-tertiary)',
@@ -650,8 +655,8 @@ const PREDICTION_PLACEHOLDER_HIDE_CSS =
             height: Number.isFinite(lineHeight) && lineHeight > 0 ? Math.round(lineHeight) : FALLBACK_LINE_HEIGHT,
           }
           if (computed.direction === 'rtl') {
-            // 从右向左书写时，光标在行首右侧：间距让到右侧。
-            next.paddingLeft = '0px'
+            // 从右向左书写时，光标在行首右侧：间距让到右侧，外侧键帽保留对称左留白。
+            next.paddingLeft = '6px'
             next.paddingRight = '2px'
             next.direction = 'rtl'
           }

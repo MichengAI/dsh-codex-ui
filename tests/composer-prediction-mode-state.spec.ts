@@ -236,6 +236,7 @@ describe('composer prediction-state: 三态滑动开关模式管理', () => {
     const next = render('next')
     expect(next.background).toBe('transparent')
     expect(next.paddingLeft).toBe('2px')
+    expect(next.paddingRight).toBe('6px')
     expect(next.zIndex).toBe(8)
     // box 的定位与宽度仍然覆盖样式，不被间距方案影响
     expect(next.left).toBe(20)
@@ -253,6 +254,40 @@ describe('composer prediction-state: 三态滑动开关模式管理', () => {
 
     // 原生 placeholder 仍由独立样式隐藏，不依赖幽灵层实色背景
     expect(PREDICTION_PLACEHOLDER_HIDE_CSS).toContain('visibility:hidden !important')
+  })
+
+  it('Issue #133: Tab 键帽继承 UI 字体并保持匀称留白，next 模式右侧留白与左侧对称', () => {
+    const findChild = (mode: string, tag: string) => {
+      const element = renderPredictionGhost({
+        ghost: { mode, items: ['第一条', '第二条'], index: 0, active: false },
+        box: { top: 4, left: 14, right: 8, width: 300, height: 24, maxWidth: 160 },
+        current: '建议文本',
+        t: (k: string) => k,
+      })
+      const children = createElement('div', null, element.props.children).props.children
+      const ghost = (Array.isArray(children) ? children : [children]).find((child: any) => child?.props?.['data-composer-prediction'])
+      const ghostChildren = Array.isArray(ghost.props.children) ? ghost.props.children : [ghost.props.children]
+      return {
+        ghost,
+        target: ghostChildren.find((child: any) => child?.type === tag),
+      }
+    }
+
+    const next = findChild('next', 'kbd')
+    expect(next.target).toBeDefined()
+    expect(next.target.props.style.fontFamily).toBe('inherit')
+    expect(next.target.props.style.fontWeight).toBe(400)
+    expect(next.target.props.style.letterSpacing).toBe('0')
+    expect(next.target.props.style.padding).toBe('0 6px')
+    expect(next.ghost.props.style.paddingRight).toBe('6px')
+    expect(next.ghost.props.style.paddingLeft).toBe('2px')
+
+    // 对照组：continue 模式自身内外间距保持不变，Tab 键帽同样继承 UI 字体
+    const continuation = findChild('continue', 'kbd')
+    expect(continuation.target).toBeDefined()
+    expect(continuation.target.props.style.fontFamily).toBe('inherit')
+    expect(continuation.ghost.props.style.paddingLeft).toBe('3px')
+    expect(continuation.ghost.props.style.paddingRight).toBe('4px')
   })
 })
 
@@ -448,7 +483,7 @@ describe('composer: 真实 DOM 下的命令提示避让与 RTL 定位', () => {
       const ghost = harness.ghost() as HTMLElement
       expect(ghost).not.toBeNull()
       expect(ghost.style.paddingRight).toBe('2px')
-      expect(ghost.style.paddingLeft).toBe('0px')
+      expect(ghost.style.paddingLeft).toBe('6px')
       expect(ghost.style.direction).toBe('rtl')
     } finally {
       await harness.cleanup()
@@ -746,7 +781,7 @@ describe('composer: 真实 DOM 下的命令提示避让与 RTL 定位', () => {
         t: (k: string) => k,
       }))
       expect(ghost().style.paddingLeft).toBe('2px')
-      expect(ghost().style.paddingRight).toBe('0px')
+      expect(ghost().style.paddingRight).toBe('6px')
 
       // 2. 再切换到 continue(RTL) 并切回 next(LTR)，确认四边内边距与方向均正确还原。
       await render(renderPredictionGhost({
@@ -765,7 +800,7 @@ describe('composer: 真实 DOM 下的命令提示避让与 RTL 定位', () => {
         t: (k: string) => k,
       }))
       expect(ghost().style.paddingLeft).toBe('2px')
-      expect(ghost().style.paddingRight).toBe('0px')
+      expect(ghost().style.paddingRight).toBe('6px')
 
       const styleConflictWarnings = errors.filter(message => /padding|conflicting/i.test(message))
       expect(styleConflictWarnings).toEqual([])
