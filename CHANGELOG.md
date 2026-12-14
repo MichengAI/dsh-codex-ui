@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.21] - 2026-12-14
+
+- **Match UI font on inline prediction `Tab` keycap and balance right spacing** ([#133](https://github.com/MichengAI/dsh-codex-ui/issues/133))
+  - The `Tab` keycap in inline composer prediction hints now uses the host UI font instead of falling back to a monospace font.
+  - Added symmetric right-side spacing to empty-composer prediction hints so the `Tab` keycap no longer sits flush against the right edge of the input card.
+
 ## [2.4.20] - 2026-12-13
 
 - **Reorder Plugins in the sidebar** ([#132](https://github.com/MichengAI/dsh-codex-ui/issues/132))
