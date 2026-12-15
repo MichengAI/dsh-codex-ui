@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 import ts from 'typescript'
 
 /** 把 TS 源码里的常量取出来（去掉 import，避免依赖其它模块），返回可在页面里 eval 的脚本 */
@@ -70,7 +71,7 @@ const FIXTURE = `<!doctype html><html><head><meta charset="utf-8"><style>
 </div>
 </body></html>`
 
-const browser = await chromium.launch()
+const browser = await chromium.launch(resolveChromiumLaunchOptions())
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   await page.route('http://glass.test/', route =>

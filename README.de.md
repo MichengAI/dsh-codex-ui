@@ -142,7 +142,7 @@ Direkte Aktionen an jeder Konversation: Anheften, Umbenennen, Als ungelesen/gele
 ## Host-Kompatibilität
 
 * **Unterstützte Generationen**: DeepSeek Harness-Reihen `0.2.x` und `0.3.x` (`>=0.2.2-rc.1 <0.4.0-0`);
-* **Geprüfte Builds**: `0.3.0-rc.1` hat alle Unit-Tests, DOM-/Style-Vertragstests sowie die E2E-Browserprüfung auf einem isolierten realen Host bestanden (die frühe Vorschau `0.3.0-alpha.1` derselben Generation bestand dieselben Prüfungen im vorherigen Zyklus); in der `0.2.x`-Reihe wurden `0.2.2-rc.1`, `0.2.2-rc.5` und `0.2.3-alpha.4` in früheren Zyklen verifiziert (weitere Zwischen-Builds im Bereich bleiben ohne erneute Einzelausführung in diesem Zyklus kompatibel);
+* **Geprüfte Builds**: `0.3.0-rc.2` hat alle Unit-Tests, DOM-/Style-Vertragstests sowie die E2E-Browserprüfung auf einem isolierten realen Host bestanden; die Meilenstein-Matrix deckt `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1` und `0.3.0-rc.2` ab (Zwischen-Builds werden nicht mehr einzeln nachgefahren);
 * **Laufzeit-Anforderungen**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Wichtiger Hinweis**: Aktivieren Sie Codex UI und `ds-bot` nicht gleichzeitig, da beide Modifikationen an der Seitenleiste vornehmen.

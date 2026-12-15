@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 import ts from 'typescript'
 
 function browserScript(path, exportScript) {
@@ -12,7 +13,7 @@ function browserScript(path, exportScript) {
   }).outputText
 }
 
-const browser = await chromium.launch()
+const browser = await chromium.launch(resolveChromiumLaunchOptions())
 try {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },

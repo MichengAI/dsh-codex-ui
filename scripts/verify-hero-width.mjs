@@ -2,10 +2,11 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 import ts from 'typescript'
 const source = readFileSync('src/client/composer/composer-width.ts', 'utf8').replaceAll('export ', '')
 const script = ts.transpileModule(source + '\nwindow.startHandles=observeHeroWidthHandles;', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-const browser = await chromium.launch()
+const browser = await chromium.launch(resolveChromiumLaunchOptions())
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   await page.route('http://width.test/', route => route.fulfill({ contentType: 'text/html', body: `<style>

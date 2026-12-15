@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 import { tsImport } from 'tsx/esm/api'
 
 const require = createRequire(import.meta.url)
@@ -22,7 +23,7 @@ const hostClasses = runInNewContext(`(${classesMatch[1]})`)
 
 const { SIDEBAR_CSS, SIDEBAR_ACTIVE_ATTR } = await tsImport('../src/client/sidebar/styles.ts', import.meta.url)
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch(resolveChromiumLaunchOptions())
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   await page.setContent(`

@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.22] - 2026-12-15
+
+- **Verified compatibility with DeepSeek Harness `0.3.0-rc.2`**:
+  - **Latest host verified**: sidebar reordering, native settings skin, glass material theme, conversation styling, and composer predictions all work normally on DeepSeek Harness `0.3.0-rc.2`, with backward compatibility preserved across `0.2.2-rc.1` through `0.3.x` (`<0.4.0-0`);
+  - **Support matrix streamlined**: the verified host matrix now covers `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, and `0.3.0-rc.2`, dropping intermediate alpha releases, with multi-language README compatibility notes updated to match.
+
 ## [2.4.21] - 2026-12-14
 
 - **Match UI font on inline prediction `Tab` keycap and balance right spacing** ([#133](https://github.com/MichengAI/dsh-codex-ui/issues/133))

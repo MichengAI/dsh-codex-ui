@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cli = process.env.DCU_DSH_BIN
@@ -60,7 +61,7 @@ let browser
 let failure
 try {
   const target = await start()
-  browser = await chromium.launch()
+  browser = await chromium.launch(resolveChromiumLaunchOptions())
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 960 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))

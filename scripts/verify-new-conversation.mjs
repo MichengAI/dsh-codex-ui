@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 import { tsImport } from 'tsx/esm/api'
 import ts from 'typescript'
 
@@ -65,7 +66,7 @@ assert.ok(fishDimensions.width > 0 && fishDimensions.height > 0)
 const fish = renderToStaticMarkup(createElement('svg', { className: h.fish, width: 34, height: 34 * fishDimensions.height / fishDimensions.width, viewBox: `0 0 ${fishDimensions.width} ${fishDimensions.height}`, fill: 'none', 'aria-hidden': true }, createElement('path', { d: fishPath.text, fill: 'currentColor' })))
 const skin = readFileSync('src/client/composer/new-conversation-style.ts', 'utf8').match(/NEW_CONVERSATION_STYLE = `([\s\S]*?)`/)?.[1]
 const heroSkin = readFileSync('src/client/composer/new-conversation-style.ts', 'utf8').match(/NEW_CONVERSATION_STYLE = `([\s\S]*?)`/)[1]
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch(resolveChromiumLaunchOptions())
 try {
   const page = await browser.newPage()
   for (const dark of [false, true]) for (const [width, height] of [[1280, 800], [2272, 1400], [800, 600], [390, 844], [640, 320]]) {

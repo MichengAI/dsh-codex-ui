@@ -1,12 +1,13 @@
 /** 在实际 DSH 页面验证官方快捷键、原生设置布局与 Escape 关闭。 */
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 
 const target = process.env.DCU_DSH_URL
 if (!target) throw new Error('请设置 DCU_DSH_URL 为实际 DSH 页面地址；本检查不使用预览或模拟页面。')
 const url = new URL(target)
 if (!['http:', 'https:'].includes(url.protocol)) throw new Error('DCU_DSH_URL 必须是 HTTP(S) 地址')
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch(resolveChromiumLaunchOptions())
 try {
   const page = await browser.newPage({ locale: 'zh-CN' })
   await page.goto(url.href)

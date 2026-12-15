@@ -1,6 +1,7 @@
 /** 对真实 DSH 宿主执行兼容性端到端检查；配套 fixture 仅用于隔离环境。 */
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { resolveChromiumLaunchOptions } from './browser-launch.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const target = process.env.DCU_DSH_URL
@@ -9,7 +10,7 @@ if (!target || !workspace) throw new Error('需要 DCU_DSH_URL 和隔离的 DCU_
 await mkdir(workspace, { recursive: true })
 // 空目录的 @ 加载骨架会在零候选时消失；创建真实文件，验收稳定的候选内容。
 await writeFile(`${workspace}/compat-reference.txt`, '兼容性引用候选文件\n', { flag: 'wx' })
-const browser = await chromium.launch()
+const browser = await chromium.launch(resolveChromiumLaunchOptions())
 const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 960 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
