@@ -24,7 +24,7 @@
     "@michengai/dsh-archive-manager": "1.8.3",
     "@michengai/dsh-automation": "1.1.8",
     "@michengai/dsh-codex-ui": "workspace:*",
-    "@michengai/dsh-im-connect": "1.0.62",
-    "@michengai/dsh-skills-manager": "1.5.12"
+    "@michengai/dsh-im-connect": "1.0.63",
+    "@michengai/dsh-skills-manager": "1.5.13"
   }
 }
