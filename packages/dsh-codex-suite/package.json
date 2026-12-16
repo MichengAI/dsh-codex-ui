@@ -20,11 +20,11 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "@michengai/dsh-agency-agents": "1.4.8",
+    "@michengai/dsh-agency-agents": "1.4.9",
     "@michengai/dsh-archive-manager": "1.9.1",
     "@michengai/dsh-automation": "1.1.10",
     "@michengai/dsh-codex-ui": "workspace:*",
     "@michengai/dsh-im-connect": "1.0.65",
-    "@michengai/dsh-skills-manager": "1.5.15"
+    "@michengai/dsh-skills-manager": "1.5.16"
   }
 }
