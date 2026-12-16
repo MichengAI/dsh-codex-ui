@@ -1,14 +1,14 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { expect, test, vi } from 'vitest'
 import { apply, inject, name } from '../src/session-title-plugin.ts'
-import { SESSION_TITLE_EMOJI } from '../src/session-title.ts'
+import { SESSION_TITLE_EMOJI, type SessionOrigin } from '../src/session-title.ts'
 import { registerSessionTitleProvider, SESSION_TITLE_PROVIDER_ID } from '../src/session-title-provider.ts'
 
 type Provider = {
   id: string
   automatic: string
   generate: (request: {
-    session: { id: string; origin?: string; header?: { createdAt?: number; parentSession?: string; origin?: string } }
+    session: { id: string; origin?: SessionOrigin; header?: { createdAt?: number; parentSession?: string; origin?: SessionOrigin } }
     messages: readonly { seq: number; text: string }[]
     route?: { provider: string; model: string }
     signal: AbortSignal
@@ -44,7 +44,7 @@ function provideOfficialLoader(ctx: Context): void {
   ctx.provide('loader', { entries: () => [entry] } as never)
 }
 
-function request(session: { id: string; origin?: string; header?: { createdAt?: number; parentSession?: string; origin?: string } }, text = '优化批次文字显示') {
+function request(session: { id: string; origin?: SessionOrigin; header?: { createdAt?: number; parentSession?: string; origin?: SessionOrigin } }, text = '优化批次文字显示') {
   return {
     session,
     messages: [{ seq: 1, text }],
