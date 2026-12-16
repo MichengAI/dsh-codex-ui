@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.23] - 2026-12-16
+
+- **Adapted and verified compatibility with DeepSeek Harness `0.3.0-rc.3`**:
+  - **Latest host verified**: sidebar reordering, native settings skin, glass material theme, conversation styling, composer predictions, and automatic session titles all work normally on DeepSeek Harness `0.3.0-rc.3`, with backward compatibility preserved across `0.2.2-rc.1` through `0.3.x` (`<0.4.0-0`);
+  - **More accurate automatic title scoping**: automatic session titles now apply only to primary and rewind conversations so background or side sessions are not titled unnecessarily;
+  - **Support matrix and documentation updated**: verified host matrix now covers `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, and `0.3.0-rc.3`, with multi-language README compatibility notes updated to match.
+
 ## [2.4.22] - 2026-12-15
 
 - **Verified compatibility with DeepSeek Harness `0.3.0-rc.2`**:
