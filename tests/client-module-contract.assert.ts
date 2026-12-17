@@ -52,7 +52,7 @@ assert.equal(manifest.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-
 assert.equal(manifest.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-slots'), false, '仅类型导入不得产生运行时模块声明')
 
 const supportedDshRange = '>=0.2.2-rc.1 <0.4.0-0'
-const hostDevDshVersion = '0.3.0-rc.3'
+const hostDevDshVersion = '0.3.0-rc.4'
 assert.equal((manifest.engines as any)?.dsh, supportedDshRange, 'engines.dsh 必须覆盖 0.2.2-rc.1 至 0.3.x 宿主范围')
 const versionedClientPackages = [
   '@deepseek-ai/dsh-client-locale',

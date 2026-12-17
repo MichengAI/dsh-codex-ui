@@ -142,7 +142,7 @@ Ações imediatas na lista de conversas: Fixar, Renomear, Marcar como não lido/
 ## Compatibilidade com o Host
 
 * **Gerações Suportadas**: Linhas DeepSeek Harness `0.2.x` e `0.3.x` (`>=0.2.2-rc.1 <0.4.0-0`);
-* **Compilações Verificadas**: `0.3.0-rc.3` passou em todos os testes unitários, contratos DOM/estilo e na verificação E2E em navegador com host real isolado; a matriz de marcos cobre `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2` e `0.3.0-rc.3` (compilações intermediárias não são mais reexecutadas separadamente);
+* **Compilações Verificadas**: `0.3.0-rc.4` passou em todos os testes unitários, contratos DOM/estilo e na verificação E2E em navegador com host real isolado; a matriz de marcos cobre `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3` e `0.3.0-rc.4` (compilações intermediárias não são mais reexecutadas separadamente);
 * **Requisitos de Execução**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Aviso**: Não habilite o Codex UI e o `ds-bot` simultaneamente, pois ambos alteram os slots da barra lateral com potenciais conflitos.

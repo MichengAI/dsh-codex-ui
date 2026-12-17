@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.24] - 2026-12-18
+
+- **Verified compatibility with DeepSeek Harness `0.3.0-rc.4`**:
+  - **Latest host verified**: sidebar reordering, native settings skin, glass material theme, conversation styling, composer predictions, and automatic session titles all work normally on DeepSeek Harness `0.3.0-rc.4`, with backward compatibility preserved across `0.2.2-rc.1` through `0.3.x` (`<0.4.0-0`);
+  - **Support matrix and documentation updated**: verified host matrix now covers `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, and `0.3.0-rc.4`, with multi-language README compatibility notes updated to match.
+
 ## [2.4.23] - 2026-12-16
 
 - **Adapted and verified compatibility with DeepSeek Harness `0.3.0-rc.3`**:
