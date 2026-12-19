@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.25] - 2026-12-20
+
+- **Smoother interface during long streaming sessions** ([#134](https://github.com/MichengAI/dsh-codex-ui/issues/134))
+  - Workspace section headers no longer trigger repeated full-page style recalculations while conversations stream output or run tools, noticeably reducing UI stutter when many tabs or file views are open.
+  - Smooth section-header motion when expanding or collapsing workspaces, sidebar collapse/expand visibility, and Pin/Section actions in the workspace menu all continue to work as before.
+
 ## [2.4.24] - 2026-12-18
 
 - **Verified compatibility with DeepSeek Harness `0.3.0-rc.4`**:

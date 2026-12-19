@@ -2939,6 +2939,220 @@ describe('分区二级菜单的可访问性：', () => {
     }
   })
 
+  it('列表外 DOM 变更与自身分区标题内部变更不触发 offsetTop/offsetParent 读取或 getAnimations 扫描', async () => {
+    seedSections({
+      sections: [
+        { id: PINNED_SECTION_ID, name: '置顶', ids: ['p1'] },
+        { id: 'secA', name: 'A分组', ids: ['a1'] },
+        { id: DEFAULT_SECTION_ID, name: '项目', ids: ['d1'] },
+      ],
+    })
+    const list = mountFixture(['p1', 'a1', 'd1'])
+    const mainPanel = document.createElement('main')
+    mainPanel.className = 'mockMainStream'
+    document.body.appendChild(mainPanel)
+    mount(['p1', 'a1', 'd1'])
+    await waitForSync()
+
+    const headerEls = headers()
+    const offsetReads = vi.fn()
+    for (const h of headerEls) {
+      Object.defineProperty(h, 'offsetParent', {
+        configurable: true,
+        get: () => {
+          offsetReads('offsetParent')
+          return list
+        },
+      })
+      Object.defineProperty(h, 'offsetTop', {
+        configurable: true,
+        get: () => {
+          offsetReads('offsetTop')
+          return 100
+        },
+      })
+    }
+    const getAnimationsSpy = vi.fn(() => [])
+    for (const row of Array.from(list.querySelectorAll<HTMLElement>('[data-row-key^="workspace:"]'))) {
+      Object.defineProperty(row, 'getAnimations', { configurable: true, value: getAnimationsSpy })
+    }
+
+    // 1. 模拟主对话区流式输出、工具调用及停放视图高频变动
+    for (let i = 0; i < 5; i += 1) {
+      const chunk = document.createElement('div')
+      chunk.textContent = `stream-token-${i}`
+      mainPanel.appendChild(chunk)
+    }
+    mainPanel.lastChild?.remove()
+    await waitForSync(4)
+    expect(offsetReads).not.toHaveBeenCalled()
+    expect(getAnimationsSpy).not.toHaveBeenCalled()
+
+    // 2. 模拟自身分区标题内部 DOM 变更（不应自触发）
+    const ownHeader = headerEls[0]!
+    const badge = document.createElement('span')
+    badge.className = 'dcu-ws-section-test-badge'
+    ownHeader.appendChild(badge)
+    await waitForSync(4)
+    badge.remove()
+    await waitForSync(4)
+    expect(offsetReads).not.toHaveBeenCalled()
+    expect(getAnimationsSpy).not.toHaveBeenCalled()
+  })
+
+  it('列表内单次变更合并到 rAF 执行一次同步，不出现 MO 与 rAF 双重读取 offsetTop', async () => {
+    seedSections({
+      sections: [
+        { id: PINNED_SECTION_ID, name: '置顶', ids: ['p1'] },
+        { id: 'secA', name: 'A分组', ids: ['a1'] },
+        { id: DEFAULT_SECTION_ID, name: '项目', ids: ['d1'] },
+      ],
+    })
+    const list = mountFixture(['p1', 'a1', 'd1'])
+    mount(['p1', 'a1', 'd1'])
+    await waitForSync()
+
+    const secAHeader = headers().find(h => h.getAttribute(SECTION_HEADER_ATTR) === 'secA')!
+    const topReads = vi.fn(() => 200)
+    Object.defineProperty(secAHeader, 'offsetParent', { configurable: true, get: () => list })
+    Object.defineProperty(secAHeader, 'offsetTop', { configurable: true, get: topReads })
+
+    const sessionNode = document.createElement('div')
+    sessionNode.setAttribute('data-row-key', 'session:s1')
+    list.querySelector('[data-dcu-test-group="a1"]')!.appendChild(sessionNode)
+    await waitForSync(4)
+
+    expect(topReads).toHaveBeenCalledTimes(1)
+  })
+
+  it('点击工作区操作按钮后异步挂载菜单仍可即时注入，且不额外触发列表重算', async () => {
+    seedSections({
+      sections: [
+        { id: PINNED_SECTION_ID, name: '置顶', ids: ['p1'] },
+        { id: DEFAULT_SECTION_ID, name: '项目', ids: ['d1'] },
+      ],
+    })
+    const list = mountFixture(['p1', 'd1'])
+    const mainPanel = document.createElement('main')
+    document.body.appendChild(mainPanel)
+    mount(['p1', 'd1'])
+    await waitForSync()
+
+    const offsetReads = vi.fn(() => 120)
+    for (const h of headers()) {
+      Object.defineProperty(h, 'offsetParent', { configurable: true, get: () => list })
+      Object.defineProperty(h, 'offsetTop', { configurable: true, get: offsetReads })
+    }
+
+    const menuButton = list.querySelector<HTMLButtonElement>('button[aria-label="d1 操作"]')!
+    menuButton.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    menu.innerHTML = '<div><button role="menuitem"><span><svg></svg></span><span>重命名</span></button></div>'
+    document.body.appendChild(menu)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(menu.querySelector(`[${MENU_ITEM_ATTR}]`)).not.toBeNull()
+
+    // 菜单注入后主区域继续变动，不得触发布局读取
+    const chunk = document.createElement('div')
+    chunk.textContent = 'after-menu'
+    mainPanel.appendChild(chunk)
+    await waitForSync(4)
+    expect(offsetReads).not.toHaveBeenCalled()
+  })
+
+  it('整个工作区区块被移除后重新挂载时，能自动清理并恢复分区标题与新建按钮', async () => {
+    seedSections({
+      sections: [
+        { id: PINNED_SECTION_ID, name: '置顶', ids: ['p1'] },
+        { id: DEFAULT_SECTION_ID, name: '项目', ids: ['d1'] },
+      ],
+    })
+    const wrapper = document.createElement('div')
+    wrapper.className = 'mockSidebarShell'
+    document.body.appendChild(wrapper)
+    const firstList = mountFixture(['p1', 'd1'])
+    const firstRegion = firstList.closest('.mockBrowser')!
+    wrapper.appendChild(firstRegion)
+    mount(['p1', 'd1'])
+    await waitForSync()
+
+    expect(headers().length).toBeGreaterThanOrEqual(2)
+    expect(wrapper.querySelector('button[data-dcu-action="create-section"]')).not.toBeNull()
+
+    // 模拟宿主切换侧栏页签，整块卸载工作区区块
+    firstRegion.remove()
+    await waitForSync(3)
+    expect(document.querySelector('button[data-dcu-action="create-section"]')).toBeNull()
+
+    // 重新挂载新工作区区块，应由 boot 轮询重新发现并恢复
+    const secondList = mountFixture(['p1', 'd1'])
+    const secondRegion = secondList.closest('.mockBrowser')!
+    wrapper.appendChild(secondRegion)
+    await new Promise<void>(resolve => setTimeout(resolve, 260))
+    await waitForSync()
+
+    expect(headers().length).toBeGreaterThanOrEqual(2)
+    expect(secondRegion.querySelector('button[data-dcu-action="create-section"]')).not.toBeNull()
+  })
+
+  it('工作区区块同步搬移到新父级后再移除，仍能刷新祖先观察链并清理新建按钮', async () => {
+    seedSections({
+      sections: [
+        { id: PINNED_SECTION_ID, name: '置顶', ids: ['p1'] },
+        { id: DEFAULT_SECTION_ID, name: '项目', ids: ['d1'] },
+      ],
+    })
+    const shellA = document.createElement('div')
+    const shellB = document.createElement('div')
+    document.body.append(shellA, shellB)
+    const list = mountFixture(['p1', 'd1'])
+    const region = list.closest('.mockBrowser')!
+    shellA.appendChild(region)
+    mount(['p1', 'd1'])
+    await waitForSync()
+
+    expect(region.querySelector('button[data-dcu-action="create-section"]')).not.toBeNull()
+
+    // 同步将同一个 region 节点搬移至新父级 shellB（list 全程保持 isConnected）
+    shellB.appendChild(region)
+    await waitForSync(3)
+
+    // 从新父级卸载 region，必须触发清理（证明 ancestorObserver 已切换到 shellB）
+    region.remove()
+    await waitForSync(3)
+    expect(document.querySelector('button[data-dcu-action="create-section"]')).toBeNull()
+  })
+
+  it('点击工作区操作按钮但超过 500ms 仍未挂载菜单时，短时菜单观察器自动停止且不再注入', async () => {
+    seedSections({
+      sections: [
+        { id: PINNED_SECTION_ID, name: '置顶', ids: ['p1'] },
+        { id: DEFAULT_SECTION_ID, name: '项目', ids: ['d1'] },
+      ],
+    })
+    const list = mountFixture(['p1', 'd1'])
+    mount(['p1', 'd1'])
+    await waitForSync()
+
+    const menuButton = list.querySelector<HTMLButtonElement>('button[aria-label="d1 操作"]')!
+    menuButton.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+
+    // 等待超过 MENU_OBSERVER_TIMEOUT_MS（500ms）
+    await new Promise<void>(resolve => setTimeout(resolve, 600))
+
+    const lateMenu = document.createElement('div')
+    lateMenu.setAttribute('role', 'menu')
+    lateMenu.innerHTML = '<div><button role="menuitem"><span><svg></svg></span><span>重命名</span></button></div>'
+    document.body.appendChild(lateMenu)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(lateMenu.querySelector(`[${MENU_ITEM_ATTR}]`)).toBeNull()
+  })
+
   it('新工作区归位 RPC 失败时立即清理暂隐标记，绝不使新增工作区长期隐藏', async () => {
     seedSections({
       sections: [

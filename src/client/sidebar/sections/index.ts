@@ -479,7 +479,16 @@ export function observeWorkspaceSections(
   let wired = false
   let syncing = false
   let rafId = 0
-  let observer: MutationObserver | undefined
+  let regionObserver: MutationObserver | undefined
+  let observedRegion: HTMLElement | undefined
+  let ancestorObserver: MutationObserver | undefined
+  let observedAncestors: HTMLElement[] = []
+  let collapseObserver: MutationObserver | undefined
+  let menuObserver: MutationObserver | undefined
+  let menuObserverActive = false
+  let menuObserverTimer: number | undefined
+  let menuRetryTimer: number | undefined
+  let bootTimer: number | undefined
   let unsubscribe: (() => void) | undefined
   const headers = new Map<string, HTMLElement>()
   let menuHost: HTMLElement | undefined
@@ -1895,17 +1904,20 @@ export function observeWorkspaceSections(
     // 若点击的是会话行的操作按钮或其它非工作区元素，立刻清空目标，绝对不误注入会话菜单！
     if (target.closest('[data-row-key^="session:"]') !== null) {
       assigningWorkspaceId = undefined
+      stopMenuObserver()
       return
     }
     const row = projectRowOfMenuButton(target)
     if (row === null) {
       // 点击处不是工作区操作按钮或工作区行，清空目标
       assigningWorkspaceId = undefined
+      stopMenuObserver()
       return
     }
     const id = workspaceIdOfRow(row)
+    if (id !== assigningWorkspaceId) stopMenuObserver()
     assigningWorkspaceId = id
-    // 菜单可能已经挂上了（pointerdown 与 click 之间），立刻同步试一次；没有就交给 body 观察器。
+    // 菜单可能已经挂上了（pointerdown 与 click 之间），立刻同步试一次；没有再按需开启短时菜单观察器。
     injectMenuEntry()
   }
 
@@ -1936,6 +1948,7 @@ export function observeWorkspaceSections(
 
     const id = workspaceIdOfRow(row)
     if (id) {
+      if (id !== assigningWorkspaceId) stopMenuObserver()
       assigningWorkspaceId = id
       injectMenuEntry()
     }
@@ -2082,8 +2095,14 @@ export function observeWorkspaceSections(
 
   function injectMenuEntry(attempt = 0): void {
     if (disposed) return
-    if (assigningWorkspaceId === undefined) return
-    if (document.querySelector(`[${MENU_ITEM_ATTR}]`) !== null) return
+    if (assigningWorkspaceId === undefined) {
+      stopMenuObserver()
+      return
+    }
+    if (document.querySelector(`[${MENU_ITEM_ATTR}]`) !== null) {
+      stopMenuObserver()
+      return
+    }
     // 任意一个已渲染出行的菜单都算候选；宿主把菜单外壳与菜单项分两拍挂上来，
     // 所以「外壳在、行还没渲染」也要能用缓存模板立刻注入，否则用户会看到菜单先出来、置顶晚到。
     const menus = Array.from(document.querySelectorAll<HTMLElement>('[role="menu"]')).filter(
@@ -2092,7 +2111,14 @@ export function observeWorkspaceSections(
     const rendered = menus.filter(menu => menu.querySelector('button[role="menuitem"]') !== null)
     const menu = rendered[rendered.length - 1] ?? (hostMenuRowTemplate === undefined ? undefined : menus[menus.length - 1])
     if (menu === undefined) {
-      if (attempt < 6) window.setTimeout(() => injectMenuEntry(attempt + 1), 20)
+      startMenuObserver()
+      if (attempt < 6) {
+        if (menuRetryTimer !== undefined) window.clearTimeout(menuRetryTimer)
+        menuRetryTimer = window.setTimeout(() => {
+          menuRetryTimer = undefined
+          injectMenuEntry(attempt + 1)
+        }, 20)
+      }
       return
     }
 
@@ -2112,6 +2138,7 @@ export function observeWorkspaceSections(
     }
     if (activeKind !== undefined && activeKind !== 'workspace') {
       assigningWorkspaceId = undefined
+      stopMenuObserver()
       return
     }
     if (activeKind !== 'workspace') {
@@ -2131,6 +2158,7 @@ export function observeWorkspaceSections(
         menuItemsText.includes('sesión')
       ) {
         assigningWorkspaceId = undefined
+        stopMenuObserver()
         return
       }
     }
@@ -2141,7 +2169,10 @@ export function observeWorkspaceSections(
     const template = hostMenuRowTemplate
     let container: HTMLElement | null | undefined = reference?.parentElement?.parentElement
     if (container === undefined || container === null) {
-      if (template === undefined) return
+      if (template === undefined) {
+        startMenuObserver()
+        return
+      }
       container = (menu.firstElementChild as HTMLElement | null) ?? menu
     }
     if (reference !== undefined && template === undefined) {
@@ -2153,7 +2184,10 @@ export function observeWorkspaceSections(
     }
 
     const workspaceId = assigningWorkspaceId
-    if (workspaceId === undefined) return
+    if (workspaceId === undefined) {
+      stopMenuObserver()
+      return
+    }
     const pinned = sectionOf(state, workspaceId) === PINNED_SECTION_ID
 
     const pinRow = buildMenuRow(reference, pinned ? iconPinned() : iconPin(), text(pinned ? 'sections.unpin' : 'sections.pin', pinned ? '取消置顶' : '置顶'), MENU_ITEM_ATTR, hostMenuRowTemplate)
@@ -2226,6 +2260,7 @@ export function observeWorkspaceSections(
       // 插在「置顶」后面，保证顺序是 置顶 → 分区 → 宿主自己的项。
       hostParent.insertBefore(sectionRow, pinRow?.nextSibling ?? insertBeforeNode)
     }
+    stopMenuObserver()
   }
 
   /** 让宿主菜单按它自己的 Escape 语义关闭，避免我们自己猜关闭逻辑。 */
@@ -2406,14 +2441,19 @@ export function observeWorkspaceSections(
     if (next === undefined) {
       detachHeaders()
       removeHostCreateSectionButton()
+      disconnectRegionObserver()
+      list = undefined
+      ensureBootPolling()
       return
     }
+    stopBootPolling()
     list = next
+    attachRegionObserver(next)
     syncHostCreateSectionButton(next)
     if (!wired) {
       wired = true
       subscribeWorkspaces()
-      startObserver()
+      startCollapseObserver()
     }
     syncing = true
     try {
@@ -2569,55 +2609,214 @@ export function observeWorkspaceSections(
     return left.length === right.length && left.every((id, index) => id === right[index])
   }
 
-  function startObserver(): void {
-    observer = new MutationObserver(mutations => {
-      if (disposed) return
-      // 宿主菜单刚挂上：同一微任务里同步插入「置顶 / 分区」，和原生菜单项同帧出现。
-      if (assigningWorkspaceId !== undefined && document.querySelector(`[${MENU_ITEM_ATTR}]`) === null) {
+  const MENU_OBSERVER_TIMEOUT_MS = 500
+
+  function stopMenuObserver(): void {
+    menuObserver?.disconnect()
+    menuObserverActive = false
+    if (menuObserverTimer !== undefined) {
+      window.clearTimeout(menuObserverTimer)
+      menuObserverTimer = undefined
+    }
+    if (menuRetryTimer !== undefined) {
+      window.clearTimeout(menuRetryTimer)
+      menuRetryTimer = undefined
+    }
+  }
+
+  function startMenuObserver(): void {
+    if (disposed || assigningWorkspaceId === undefined || menuObserverActive) return
+    if (menuObserver === undefined) {
+      menuObserver = new MutationObserver(mutations => {
+        if (disposed || assigningWorkspaceId === undefined) {
+          stopMenuObserver()
+          return
+        }
+        // 仅在等待宿主菜单 portal 的短窗口内检查 addedNodes 是否出现菜单节点；
+        // 命中后再调用 injectMenuEntry()，避免窗口内高频流式输出触发无意义的全树 querySelector。
         for (const mutation of mutations) {
           for (const node of Array.from(mutation.addedNodes)) {
-            if (node instanceof Element && (node.matches('[role="menu"]') || node.querySelector('[role="menu"]') !== null)) {
+            if (
+              node instanceof Element &&
+              (node.matches('[role="menu"], [role="menuitem"]') ||
+                node.querySelector('[role="menu"], [role="menuitem"]') !== null)
+            ) {
               injectMenuEntry()
               return
             }
           }
         }
-      }
-      let touched = false
-      for (const mutation of mutations) {
-        if (mutation.type === 'attributes' && mutation.attributeName === 'data-sidebar-collapsed') {
-          touched = true
-          break
-        }
-        for (const node of Array.from(mutation.addedNodes)) {
-          if (node instanceof Element && node.closest(`.${HEADER_CLASS}`) !== null) continue
-          touched = true
-          break
-        }
-        if (touched) break
-        if (mutation.type === 'childList') {
-          touched = true
-          break
-        }
-      }
-      if (touched) {
-        // 宿主已提交 DOM 时在绘制前完成分区布局，绝不能再晚一帧暴露错位节点。
-        if (activeUpdate !== undefined || knownIds().some(id => sectionOf(state, id) === undefined)) {
-          syncNow(true)
-        } else {
-          if (list !== undefined && relocatingIds.size === 0 && animatingSections.size === 0) {
-            syncHeadersWithHostMotion(list)
-          }
-          scheduleSync()
-        }
-      }
-    })
-    observer.observe(document.body, {
+      })
+    }
+    menuObserverActive = true
+    menuObserver.observe(document.body, {
       childList: true,
       subtree: true,
+    })
+    menuObserverTimer = window.setTimeout(() => {
+      menuObserverTimer = undefined
+      stopMenuObserver()
+    }, MENU_OBSERVER_TIMEOUT_MS)
+  }
+
+  /**
+   * 沿与 isWorkspaceRegion 相同的 4 层启发式定位工作区区块容器，仅用于收敛 MutationObserver 观察面；
+   * 绝不返回 document.body / document.documentElement，防止主对话区流式输出触发观察器回调。
+   */
+  function findWorkspaceRegionRoot(targetList: HTMLElement): HTMLElement {
+    let node: HTMLElement | null = targetList.parentElement
+    for (
+      let level = 0;
+      level < 4 && node !== null && node !== document.body && node !== document.documentElement;
+      level += 1
+    ) {
+      const header = node.querySelector<HTMLElement>('[class*="sectionHeader"]')
+      if (header !== null) {
+        const actions = header.querySelector<HTMLElement>('[class*="headerActions"]')
+        if (actions !== null && actions.querySelectorAll('button').length >= 1) return node
+      }
+      node = node.parentElement
+    }
+    const parent = targetList.parentElement
+    if (parent !== null && parent !== document.body && parent !== document.documentElement) return parent
+    return targetList
+  }
+
+  function collectRegionAncestors(region: HTMLElement): HTMLElement[] {
+    const ancestors: HTMLElement[] = []
+    let ancestor: HTMLElement | null = region.parentElement
+    while (ancestor !== null) {
+      ancestors.push(ancestor)
+      if (ancestor === document.body) break
+      ancestor = ancestor.parentElement
+    }
+    return ancestors
+  }
+
+  function sameElements(left: readonly HTMLElement[], right: readonly HTMLElement[]): boolean {
+    return left.length === right.length && left.every((el, index) => el === right[index])
+  }
+
+  function isOwnSectionNode(node: Node): boolean {
+    return (
+      node instanceof Element &&
+      (node.matches(`.${HEADER_CLASS}`) ||
+        node.closest(`.${HEADER_CLASS}`) !== null ||
+        node.matches(`button[data-dcu-action="${CREATE_SECTION_ACTION}"]`) ||
+        node.closest(`button[data-dcu-action="${CREATE_SECTION_ACTION}"]`) !== null ||
+        node.matches(`[${MENU_ITEM_ATTR}], [data-dcu-sections-wait]`) ||
+        node.closest(`[${MENU_ITEM_ATTR}], [data-dcu-sections-wait]`) !== null)
+    )
+  }
+
+  function isOwnSectionMutation(mutation: MutationRecord): boolean {
+    if (mutation.target instanceof Element && isOwnSectionNode(mutation.target)) return true
+    if (mutation.type !== 'childList') return false
+    const total = mutation.addedNodes.length + mutation.removedNodes.length
+    if (total === 0) return false
+    for (const node of Array.from(mutation.addedNodes)) {
+      if (!isOwnSectionNode(node)) return false
+    }
+    for (const node of Array.from(mutation.removedNodes)) {
+      if (!isOwnSectionNode(node)) return false
+    }
+    return true
+  }
+
+  function disconnectRegionObserver(): void {
+    regionObserver?.disconnect()
+    ancestorObserver?.disconnect()
+    observedRegion = undefined
+    observedAncestors = []
+  }
+
+  function attachRegionObserver(targetList: HTMLElement): void {
+    const region = findWorkspaceRegionRoot(targetList)
+    const ancestors = collectRegionAncestors(region)
+    const regionUnchanged = observedRegion === region && regionObserver !== undefined
+    const ancestorsUnchanged = sameElements(observedAncestors, ancestors) && ancestorObserver !== undefined
+    if (regionUnchanged && ancestorsUnchanged) return
+    if (!regionUnchanged) {
+      if (regionObserver === undefined) {
+        regionObserver = new MutationObserver(mutations => {
+          if (disposed) return
+          let touched = false
+          for (const mutation of mutations) {
+            if (mutation.type !== 'childList') continue
+            if (isOwnSectionMutation(mutation)) continue
+            touched = true
+            break
+          }
+          if (!touched) return
+          // 新工作区归位/事务等待期间保持提交前即刻收敛，常规空闲变动统一合并到 rAF，
+          // 不再在 MutationObserver 回调里同步调用 syncHeadersWithHostMotion 读取 offsetTop/offsetParent。
+          if (activeUpdate !== undefined || knownIds().some(id => sectionOf(state, id) === undefined)) {
+            syncNow(true)
+          } else {
+            scheduleSync()
+          }
+        })
+      } else {
+        regionObserver.disconnect()
+      }
+      observedRegion = region
+      regionObserver.observe(region, {
+        childList: true,
+        subtree: true,
+      })
+    }
+    if (!ancestorsUnchanged) {
+      if (ancestorObserver === undefined) {
+        ancestorObserver = new MutationObserver(() => {
+          if (disposed) return
+          // 仅在直接子节点变化导致 list 脱离文档或 region 祖先链变化（同步搬家）时触发同步；不开 subtree。
+          if (
+            list === undefined ||
+            !list.isConnected ||
+            observedRegion === undefined ||
+            !sameElements(observedAncestors, collectRegionAncestors(observedRegion))
+          ) {
+            scheduleSync()
+          }
+        })
+      } else {
+        ancestorObserver.disconnect()
+      }
+      observedAncestors = ancestors
+      for (const ancestor of ancestors) {
+        ancestorObserver.observe(ancestor, { childList: true })
+      }
+    }
+  }
+
+  function startCollapseObserver(): void {
+    if (collapseObserver !== undefined) return
+    collapseObserver = new MutationObserver(() => {
+      if (disposed) return
+      scheduleSync()
+    })
+    collapseObserver.observe(document.body, {
       attributes: true,
+      subtree: true,
       attributeFilter: ['data-sidebar-collapsed'],
     })
+  }
+
+  function stopBootPolling(): void {
+    if (bootTimer !== undefined) {
+      window.clearInterval(bootTimer)
+      bootTimer = undefined
+    }
+  }
+
+  function ensureBootPolling(): void {
+    if (disposed || bootTimer !== undefined) return
+    bootTimer = window.setInterval(() => {
+      if (disposed) return
+      if (findWorkspaceList(document) === undefined) return
+      stopBootPolling()
+      scheduleSync()
+    }, 200)
   }
 
   function subscribeWorkspaces(): void {
@@ -2634,12 +2833,7 @@ export function observeWorkspaceSections(
   }
 
   // 首轮：等宿主把树挂上来（可能晚于插件激活）。
-  const boot = window.setInterval(() => {
-    if (disposed) return
-    if (findWorkspaceList(document) === undefined) return
-    window.clearInterval(boot)
-    scheduleSync()
-  }, 200)
+  ensureBootPolling()
   void loadStateFromHost()
   scheduleSync()
 
@@ -2647,11 +2841,13 @@ export function observeWorkspaceSections(
     if (disposed) return
     disposed = true
     if (activeInstance === dispose) activeInstance = undefined
-    window.clearInterval(boot)
+    stopBootPolling()
     if (rafId !== 0) window.cancelAnimationFrame(rafId)
     if (pendingTargetCleanupTimer !== undefined) window.clearTimeout(pendingTargetCleanupTimer)
     clearRelocating()
-    observer?.disconnect()
+    stopMenuObserver()
+    disconnectRegionObserver()
+    collapseObserver?.disconnect()
     clearWriteWait()
     updates.length = 0
     activeUpdate?.motion?.dispose()
