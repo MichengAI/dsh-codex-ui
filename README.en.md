@@ -146,8 +146,8 @@ Quick actions directly on session rows: Pin, Rename, Unread marker, Archive, For
 
 ## Host Compatibility
 
-* **Supported Generations**: DeepSeek Harness `0.2.x` and `0.3.x` lines (`>=0.2.2-rc.1 <0.4.0-0`);
-* **Verified Builds**: `0.3.0-rc.4` has passed the full unit, DOM/style contract, and isolated real-host browser E2E compatibility suites; the milestone compatibility matrix covers `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, and `0.3.0-rc.4` (intermediate preview builds are no longer re-run individually);
+* **Supported Generations**: DeepSeek Harness `0.2.x`, `0.3.x`, and `0.4.x` lines (`>=0.2.2-rc.1 <0.5.0-0`);
+* **Verified Builds**: `0.4.0-alpha.1` and `0.3.0-rc.5` have passed the full unit, DOM/style contract, and isolated real-host browser E2E compatibility suites; the milestone compatibility matrix covers `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5`, and `0.4.0-alpha.1` (intermediate preview builds are no longer re-run individually);
 * **Runtime Requirements**: Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Notice**: Do not enable Codex UI and `ds-bot` concurrently. Both redesign sidebar and session slots with overlapping layout mechanics. Disable or uninstall one before enabling the other.

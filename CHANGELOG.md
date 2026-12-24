@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.26] - 2026-12-24
+
+- **Verified compatibility with DeepSeek Harness `0.4.0-alpha.1` and `0.3.0-rc.5`**:
+  - **Expanded supported range**: supported DeepSeek Harness hosts now span `0.2.x`, `0.3.x`, and `0.4.x` (`>=0.2.2-rc.1 <0.5.0-0`), keeping backward compatibility with earlier `0.2.2-rc.1` through `0.3.x` builds.
+  - **New hosts verified**: sidebar layout, native settings skin, glass material theme, conversation styling, composer enhancements and project picker, plugin management navigation, and automatic session titles all work normally on `0.4.0-alpha.1` and `0.3.0-rc.5`.
+  - **Support matrix and documentation updated**: multi-language README compatibility notes now reflect `0.2.2-rc.1` through `0.4.0-alpha.1`.
+
 ## [2.4.25] - 2026-12-20
 
 - **Smoother interface during long streaming sessions** ([#134](https://github.com/MichengAI/dsh-codex-ui/issues/134))
