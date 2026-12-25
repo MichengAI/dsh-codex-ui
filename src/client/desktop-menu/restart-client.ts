@@ -16,7 +16,6 @@ export interface RestartStatus {
   readonly reason?: string
   readonly platform: string
   readonly kind: string
-  readonly appPath?: string
   readonly token: string
   readonly phase?: string
   readonly detail?: string

@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { CODEX_UI_API_ENDPOINTS } from './business-api.ts'
 import { dependencyStatuses, installDependency, installProgressSnapshot, noteHostInstallState, resolveDependencyRuntime, updateAllDependencies } from './dependency-manager.ts'
-import { captureScopedConnection, hostServices, type ConnectionServiceLike } from './host-services.ts'
+import { authenticateBusinessRequest, captureScopedConnection, hostServices, resolveConnectionService, type HostRequest, type HostResponse } from './host-services.ts'
 import { isSubPluginDisabledOnDisk } from './profile-resolver.ts'
 import {
   SectionsDocumentError,
@@ -43,13 +43,6 @@ export function registerComposerStatusFallback(ctx: Context): (() => void) | und
   })
 }
 
-type HostRequest = {
-  method?: string
-  url?: string
-  headers?: Record<string, string | string[] | undefined>
-  [Symbol.asyncIterator]?: () => AsyncIterator<Uint8Array | string>
-}
-
 function headerValue(headers: Record<string, string | string[] | undefined>, name: string): string | undefined {
   const value = headers[name]
   if (typeof value === 'string') return value
@@ -82,89 +75,7 @@ export async function readRequestBody(request: HostRequest, maxBytes = 32 * 1024
   return Buffer.concat(chunks).toString('utf8')
 }
 
-type HostResponse = {
-  writeHead(status: number, headers?: Record<string, string>): void
-  end(body?: string): void
-}
-
-type AuthenticationStatus = 401 | 403 | 503
-type AuthenticationErrorBody = (status: AuthenticationStatus, message: string) => Record<string, unknown>
-
-export type { ConnectionServiceLike } from './host-services.ts'
-
-/**
- * 解析可用于校验业务请求的连接服务。
- *
- * @internal 仅供用例直接验收宿主契约，不属于本包的公开 API。
- */
-export function resolveConnectionService(ctx: Context, injectedConn?: ConnectionServiceLike): ConnectionServiceLike | undefined {
-  // 新宿主的 admit 经代理访问关联认证服务，必须保留具备该依赖的调用作用域。
-  if (injectedConn && (typeof injectedConn.admit === 'function' || typeof injectedConn.requestRejection === 'function')) {
-    return injectedConn
-  }
-  const connection = ctx.get?.('connection') as ConnectionServiceLike | undefined
-  if (connection && (typeof connection.admit === 'function' || typeof connection.requestRejection === 'function')) {
-    return connection
-  }
-}
-
-/**
- * 所有业务 REST 依赖 connection >=0.1.2-rc.1 的 Host/Origin/Fetch Metadata 与登录检查。
- * 必须在读取请求体及执行副作用前调用；不得将 undefined 以外的拒绝结果当作放行。
- * 发布包信任边界由 tests/business-rest-auth.assert.ts 的真实宿主契约用例验证。
- *
- * @internal 仅供用例直接验收宿主契约，不属于本包的公开 API。
- */
-export function authenticateBusinessRequest(
-  ctx: Context,
-  request: HostRequest,
-  response: HostResponse,
-  errorBody: AuthenticationErrorBody = (_status, message) => ({ error: message }),
-  peer?: unknown,
-  localConnection?: ConnectionServiceLike,
-): boolean {
-  if (peer) return true
-  const reject = (status: AuthenticationStatus, message: string): false => {
-    response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-    response.end(JSON.stringify(errorBody(status, message)))
-    return false
-  }
-  try {
-    const connection = resolveConnectionService(ctx, localConnection)
-    if (!connection || (typeof connection.requestRejection !== 'function' && typeof connection.admit !== 'function')) {
-      ctx.logger.warn('Codex UI 业务 REST 认证不可用：缺少 connection 认证接口。')
-      return reject(503, '宿主认证服务暂不可用。')
-    }
-    let rejection: 401 | 403 | 503 | undefined
-    if (typeof connection.admit === 'function') {
-      const admission = connection.admit(request)
-      if (admission && typeof admission === 'object') {
-        if ('rejection' in admission && admission.rejection !== undefined) {
-          rejection = admission.rejection
-        } else if (!('peer' in admission) || !admission.peer) {
-          rejection = 403
-        }
-      } else {
-        rejection = 503
-      }
-    } else if (typeof connection.requestRejection === 'function') {
-      rejection = connection.requestRejection(request)
-    }
-    if (rejection !== undefined) {
-      const message = rejection === 401
-        ? '请先登录 DSH。'
-        : rejection === 503
-          ? '宿主认证服务暂不可用。'
-          : '已拒绝不可信或跨站请求。'
-      return reject(rejection, message)
-    }
-    return true
-  } catch (error) {
-    const reason = error instanceof Error ? `${error.name}: ${error.message}` : typeof error
-    ctx.logger.warn('Codex UI 业务 REST 认证调用失败：%s', reason)
-    return reject(503, '宿主认证服务暂不可用。')
-  }
-}
+export { authenticateBusinessRequest, resolveConnectionService, type ConnectionServiceLike } from './host-services.ts'
 
 export const inject = ['webServer', 'profileContext', 'pluginManager']
 

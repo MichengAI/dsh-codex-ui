@@ -12,9 +12,9 @@
  * 参考社区成熟实现（dsh-refresh-restart / dsh-restart-now）的做法，但代码为自研。
  */
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 /** 退出后重新拉起的方式，决定助手脚本走哪条分支。 */
 export type RestartKind = 'win' | 'mac' | 'linux' | 'node'
@@ -160,6 +160,7 @@ export function helperSource(plan: RestartPlan): string {
 // DeepSeek Harness 重启助手（由 codex-ui 生成，放在临时目录，可随时删除）
 const { spawn, spawnSync } = require('node:child_process')
 const fs = require('node:fs')
+const path = require('node:path')
 
 const plan = ${JSON.stringify(plan, null, 2)}
 const SELF = process.pid
@@ -168,8 +169,9 @@ function stamp() {
   return new Date().toISOString().replace('T', ' ').slice(0, 19)
 }
 
+// 注意：mode: 0o600 仅对 POSIX 新建文件生效（且受 umask 影响）；Windows 依赖每用户 %TEMP% 目录隔离。
 function log(message) {
-  try { fs.appendFileSync(plan.logPath, '[' + stamp() + '] codex-ui restart: ' + message + '\\n') } catch {}
+  try { fs.appendFileSync(plan.logPath, '[' + stamp() + '] codex-ui restart: ' + message + '\\n', { encoding: 'utf8', mode: 0o600 }) } catch {}
 }
 
 function writeState(phase, detail) {
@@ -178,7 +180,7 @@ function writeState(phase, detail) {
     fs.writeFileSync(plan.statePath, JSON.stringify({
       phase: phase, detail: detail || '', at: Date.now(), helper: SELF,
       platform: plan.platform, bootId: plan.bootId
-    }), 'utf8')
+    }), { encoding: 'utf8', mode: 0o600 })
   } catch (error) {
     log('写状态失败: ' + (error && error.message ? error.message : String(error)))
   }
@@ -365,33 +367,62 @@ try { main() } catch (error) {
   log('helper 异常: ' + (error && error.stack ? error.stack : String(error)))
 } finally {
   try { fs.unlinkSync(process.argv[1]) } catch {}
+  try { fs.rmdirSync(path.dirname(process.argv[1])) } catch {}
 }
 `
 }
 
+/**
+ * 创建仅当前用户可访问的私有临时目录。
+ * POSIX 上强制执行 chmod(0o700)；Windows 上 chmodSync 不剥离继承的 NTFS ACL，
+ * 隔离依赖每用户 %TEMP% 目录，不额外调用外部 icacls 命令。
+ */
+function createPrivateTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  if (process.platform !== 'win32') {
+    chmodSync(dir, 0o700)
+  }
+  return dir
+}
 
-/** 把助手脚本写进临时目录并交给 Electron 的 Node 跑起来（脱离本进程）。 */
-export function spawnHelper(plan: RestartPlan): { ok: boolean; error?: string; scriptPath?: string } {
+/**
+ * 把助手脚本写进独立私有临时目录并交给 Electron 的 Node 跑起来（脱离本进程）。
+ * cwd 必须指向 tmpdir() 而非 helperDir：Windows 上进程持有自身工作目录句柄，
+ * 若设在 helperDir 内，助手退出时 finally 的 rmdirSync 会因 EBUSY 必败并残留空目录。
+ */
+export function spawnHelper(
+  plan: RestartPlan,
+  spawnImpl: typeof spawn = spawn,
+  onError?: (error: Error) => void,
+): { ok: boolean; error?: string; scriptPath?: string } {
+  let helperDir = ''
   try {
-    const scriptPath = join(tmpdir(), `dcu-restart-${Date.now().toString(36)}.cjs`)
-    writeFileSync(scriptPath, helperSource(plan), 'utf8')
-    const child = spawn(process.execPath, [scriptPath], {
+    helperDir = createPrivateTempDir('dcu-restart-')
+    const scriptPath = join(helperDir, 'helper.cjs')
+    writeFileSync(scriptPath, helperSource(plan), { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+    const child = spawnImpl(process.execPath, [scriptPath], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-      cwd: dirname(scriptPath),
+      cwd: tmpdir(),
     })
-    child.once('error', () => {})
+    child.once('error', (error: unknown) => {
+      try { rmSync(helperDir, { recursive: true, force: true }) } catch {}
+      try { onError?.(error instanceof Error ? error : new Error(String(error))) } catch {}
+    })
     child.unref()
     return { ok: true, scriptPath }
   } catch (error) {
+    if (helperDir !== '') {
+      try { rmSync(helperDir, { recursive: true, force: true }) } catch {}
+    }
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
-/** 默认日志与状态文件位置。 */
+/** 默认日志与状态文件位置：每次调用创建独立私有目录，避免共享临时目录路径可预测。 */
 export function defaultPaths(): { logPath: string; statePath: string } {
-  const base = join(tmpdir(), 'dsh-codex-ui-restart')
+  const base = createPrivateTempDir('dsh-codex-ui-restart-')
   return { logPath: join(base, 'restart.log'), statePath: join(base, 'state.json') }
 }

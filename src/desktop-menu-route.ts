@@ -6,22 +6,27 @@
  *   POST ?action=restart  → 请求重启（必须带 status 文档里的令牌）
  *   GET  （无 action）     → 兼容旧调用方，仅返回 { enabled }
  *
- * 安全：只接受环回调用（Host 头必须是本机），POST 还必须带令牌。
- * 只校验环回没有意义——本机任何进程都能伪造 Host 头，令牌才能证明调用方是读过
- * 我们状态文档的那个页面（同一套思路见社区 dsh-refresh-restart）。
+ * 安全：
+ *   1. 只接受环回调用（Host 头必须是本机）；
+ *   2. ?action=status 与 ?action=restart 必须通过宿主认证（默认 fail-closed 返回 503）；
+ *   3. ?action=restart 必须带 status 文档里的一次性令牌，成功排程后立即轮换失效。
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { CODEX_UI_RESTART_HEADER } from './business-api.ts'
+import { CODEX_UI_API_ENDPOINTS, CODEX_UI_RESTART_HEADER } from './business-api.ts'
 import { detectApp, buildPlan, defaultPaths, spawnHelper, type RestartKind } from './restart.ts'
 
 /** 路由依赖；全部可注入，便于单测绕开真实进程。 */
 export interface DesktopMenuRouteDeps {
   /** 子插件在 profile 里是否被显式停用。 */
   readonly isDisabled: () => boolean
-  /** 覆盖令牌（测试用）；缺省每次 Host 启动随机生成。 */
+  /** 宿主请求认证函数（未提供时对 status/restart 默认 fail-closed 返回 503）。 */
+  readonly authenticate?: (request: RouteRequest, response: RouteResponse, peer?: unknown) => boolean
+  /** 覆盖初始令牌（测试用）；缺省每次 Host 启动随机生成，成功重启排程后自动轮换。 */
   readonly token?: string
+  /** 当前时间戳函数（测试用）。 */
+  readonly now?: () => number
   readonly platform?: string
   readonly execPath?: string
   readonly env?: Record<string, string | undefined>
@@ -30,7 +35,9 @@ export interface DesktopMenuRouteDeps {
   readonly mainPid?: number
   /** Host 自身 PID（主进程死后可能变孤儿，需要清理）。 */
   readonly hostPid?: number
-  readonly spawn?: (plan: ReturnType<typeof buildPlan>) => { ok: boolean; error?: string }
+  readonly spawn?: (plan: ReturnType<typeof buildPlan>, onError?: (error: Error) => void) => { ok: boolean; error?: string }
+  /** 记录重启错误（同步/异步 spawn 失败），避免将底层路径原文直接返回给客户端。 */
+  readonly onError?: (error: Error) => void
 }
 
 /** 请求/响应的最小形状，避免把 node:http 的具体类型绑到测试里。 */
@@ -59,12 +66,33 @@ function headerValue(headers: RouteRequest['headers'], key: string): string | un
   return undefined
 }
 
-/** `Host` 头是否指向本机。 */
+/** `Host` 头是否严格指向本机裸 authority（拒绝 userinfo、路径、非法端口等畸形值）。 */
 export function hostIsLoopback(host: string | undefined): boolean {
-  if (typeof host !== 'string' || host.trim() === '') return false
+  if (typeof host !== 'string' || host === '') return false
   const value = host.trim().toLowerCase()
-  const name = value.startsWith('[') ? value.slice(1, value.indexOf(']')) : value.split(':')[0]
-  return name === '127.0.0.1' || name === 'localhost' || name === '::1' || name === '[::1]'
+  if (value === '' || /[\s@/?#\\]/.test(value)) return false
+  let parsed: URL
+  try {
+    parsed = new URL(`http://${value}`)
+  } catch {
+    return false
+  }
+  if (parsed.username !== '' || parsed.password !== '' || parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '') {
+    return false
+  }
+  const hostname = parsed.hostname
+  if (hostname !== '127.0.0.1' && hostname !== 'localhost' && hostname !== '[::1]') {
+    return false
+  }
+  // 校验显式端口段（若存在），拒绝 `:abc`、`:`、前导零或越界端口。
+  const afterHost = value.startsWith('[') ? value.slice(value.indexOf(']') + 1) : value.slice(hostname.length)
+  if (afterHost !== '') {
+    const portMatch = /^:(\d+)$/.exec(afterHost)
+    if (portMatch === null) return false
+    const port = Number(portMatch[1])
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false
+  }
+  return true
 }
 
 /** 常数时间比较两个令牌。 */
@@ -76,40 +104,59 @@ export function tokenMatches(expected: string, provided: string | undefined): bo
   return timingSafeEqual(a, b)
 }
 
-function sendJson(response: RouteResponse, status: number, payload: unknown): void {
+function sendJson(response: RouteResponse, status: number, payload: unknown, headOnly = false): void {
   const body = JSON.stringify(payload)
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': String(Buffer.byteLength(body)),
     'cache-control': 'no-store',
   })
-  response.end(body)
+  response.end(headOnly ? undefined : body)
 }
 
 /**
  * 创建路由处理器。
  * @param deps - 子插件状态、平台信息与可注入的副作用。
  */
-export function createDesktopMenuHandler(deps: DesktopMenuRouteDeps): (request: RouteRequest, response: RouteResponse) => Promise<void> {
-  const token = deps.token ?? randomBytes(16).toString('hex')
+export function createDesktopMenuHandler(
+  deps: DesktopMenuRouteDeps,
+): (request: RouteRequest, response: RouteResponse, peer?: unknown) => Promise<void> {
+  let token = deps.token ?? randomBytes(16).toString('hex')
+  const now = deps.now ?? Date.now
   /** 本次 Host 启动的标识：只认自己这一轮写出的状态，丢掉上次运行留下的结果。 */
   const bootId = randomBytes(8).toString('hex')
-  const paths = deps.paths ?? defaultPaths()
-  const spawnPlan = deps.spawn ?? spawnHelper
-  /** 已排程的重启；超时后允许重试，避免一次失败把入口永久锁死。 */
-  let scheduledAt = 0
+  // 显式注入 paths 时保持启动即建目录；未注入时延迟到真正排程重启，避免每次启动留下空临时目录。
+  let paths = deps.paths
+  const spawnPlan: NonNullable<DesktopMenuRouteDeps['spawn']> = deps.spawn ?? ((plan, onError) => spawnHelper(plan, undefined, onError))
+  /** 已排程的重启时间戳；null 表示空闲（避免 0 哨兵在测试时钟为 0 时失效）。 */
+  let scheduledAt: number | null = null
   const scheduleTimeoutMs = 120_000
+
+  const ensurePathDirs = (targetPaths: { logPath: string; statePath: string }): void => {
+    try {
+      mkdirSync(dirname(targetPaths.statePath), { recursive: true, mode: 0o700 })
+      mkdirSync(dirname(targetPaths.logPath), { recursive: true, mode: 0o700 })
+    } catch { /* 目录不可写时下面的写入会静默失败，界面退化为超时提示 */ }
+  }
 
   // 状态与日志要写进这个目录；不先建好，助手里的 try{}catch{} 会把 ENOENT 吞掉，
   // 界面永远读不到 cancelled / launch-failed 这些结局。
-  try {
-    mkdirSync(dirname(paths.statePath), { recursive: true })
-    mkdirSync(dirname(paths.logPath), { recursive: true })
-  } catch { /* 目录不可写时下面的写入会静默失败，界面退化为超时提示 */ }
+  if (paths !== undefined) {
+    ensurePathDirs(paths)
+  }
+
+  const getOrCreatePaths = (): { logPath: string; statePath: string } => {
+    if (paths === undefined) {
+      paths = defaultPaths()
+    }
+    ensurePathDirs(paths)
+    return paths
+  }
 
   const target = () => detectApp({ platform: deps.platform, execPath: deps.execPath, env: deps.env })
 
   const readState = (): HelperState => {
+    if (paths === undefined) return {}
     try {
       const state = JSON.parse(readFileSync(paths.statePath, 'utf8')) as HelperState
       // 必须严格匹配本次启动生成的 bootId：缺少 bootId 或属于其他轮次的旧状态一律丢弃，
@@ -130,14 +177,21 @@ export function createDesktopMenuHandler(deps: DesktopMenuRouteDeps): (request: 
       reason: app.canRestart ? undefined : unsupportedReason(app.platform, app.kind),
       platform: app.platform,
       kind: app.kind as RestartKind,
-      appPath: app.appPath,
       token,
       phase: state.phase,
       detail: state.detail,
     }
   }
 
-  return async (request, response) => {
+  const authorize = (request: RouteRequest, response: RouteResponse, peer?: unknown): boolean => {
+    if (typeof deps.authenticate !== 'function') {
+      sendJson(response, 503, { ok: false, error: 'auth-unavailable' })
+      return false
+    }
+    return deps.authenticate(request, response, peer)
+  }
+
+  return async (request, response, peer?: unknown) => {
     const rawUrl = typeof request.url === 'string' ? request.url : '/'
     let url: URL
     try {
@@ -152,11 +206,20 @@ export function createDesktopMenuHandler(deps: DesktopMenuRouteDeps): (request: 
       return
     }
 
+    if (url.pathname !== CODEX_UI_API_ENDPOINTS.desktopMenu) {
+      sendJson(response, 404, { ok: false, error: 'not-found' })
+      return
+    }
+
     const action = url.searchParams.get('action')
 
     if (action === null) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        sendJson(response, 405, { ok: false, error: 'method' })
+        return
+      }
       // 兼容旧调用方：只回答子插件是否启用。
-      sendJson(response, 200, { enabled: !deps.isDisabled() })
+      sendJson(response, 200, { enabled: !deps.isDisabled() }, request.method === 'HEAD')
       return
     }
 
@@ -165,7 +228,8 @@ export function createDesktopMenuHandler(deps: DesktopMenuRouteDeps): (request: 
         sendJson(response, 405, { ok: false, error: 'method' })
         return
       }
-      sendJson(response, 200, statusView())
+      if (!authorize(request, response, peer)) return
+      sendJson(response, 200, statusView(), request.method === 'HEAD')
       return
     }
 
@@ -174,6 +238,7 @@ export function createDesktopMenuHandler(deps: DesktopMenuRouteDeps): (request: 
         sendJson(response, 405, { ok: false, error: 'method' })
         return
       }
+      if (!authorize(request, response, peer)) return
       if (!tokenMatches(token, headerValue(request.headers, CODEX_UI_RESTART_HEADER))) {
         sendJson(response, 403, { ok: false, error: 'bad-token' })
         return
@@ -187,22 +252,31 @@ export function createDesktopMenuHandler(deps: DesktopMenuRouteDeps): (request: 
         })
         return
       }
-      if (scheduledAt !== 0 && Date.now() - scheduledAt < scheduleTimeoutMs) {
+      const currentTime = now()
+      if (scheduledAt !== null && currentTime - scheduledAt < scheduleTimeoutMs) {
         sendJson(response, 409, { ok: false, error: 'busy' })
         return
       }
-      scheduledAt = Date.now()
+      const attemptAt = currentTime
+      scheduledAt = attemptAt
+      const activePaths = getOrCreatePaths()
       const outcome = spawnPlan(buildPlan(app, {
-        ...paths,
+        ...activePaths,
         mainPid: deps.mainPid ?? process.ppid,
         hostPid: deps.hostPid ?? process.pid,
         bootId,
-      }))
+      }), (error) => {
+        if (scheduledAt === attemptAt) scheduledAt = null
+        deps.onError?.(error)
+      })
       if (!outcome.ok) {
-        scheduledAt = 0
-        sendJson(response, 500, { ok: false, error: 'spawn-failed', detail: outcome.error })
+        scheduledAt = null
+        deps.onError?.(new Error(outcome.error ?? 'spawn-failed'))
+        sendJson(response, 500, { ok: false, error: 'spawn-failed' })
         return
       }
+      // 成功排程后立即轮换令牌，确保旧令牌无法在冷却期结束后被重放。
+      token = randomBytes(16).toString('hex')
       sendJson(response, 200, { ok: true, phase: 'starting' })
       return
     }

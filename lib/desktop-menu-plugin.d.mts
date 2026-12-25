@@ -11,9 +11,10 @@ declare function isSubPluginDisabledOnDisk(id: string, homeDir?: string, ctx?: C
  *
  * 通过 webServer 暴露 /api/michengai/dsh-codex-ui/desktop-menu：
  * - 无 action：返回子插件启用状态（客户端据此决定是否注入菜单）
- * - ?action=status：重启能力探测 + 一次性令牌 + 当前重启阶段
- * - ?action=restart：请求重启应用（必须带 x-dcu-restart-key）
+ * - ?action=status：宿主认证后返回重启能力探测、一次性令牌与当前重启阶段（不返回 appPath）
+ * - ?action=restart：宿主认证并校验一次性令牌后排程重启，成功后立即轮换令牌
  *
+ * 路由声明为 anonymous 以对齐其他业务 REST，实际鉴权统一委托给 authenticateBusinessRequest。
  * 停用此子组件或端点返回 disabled 时，客户端不注入任何菜单。
  */
 declare function apply(ctx: Context): void;
