@@ -142,7 +142,7 @@ Actions rapides sur chaque session : Épingler, Renommer, Marquer non lu/lu, Arc
 ## Compatibilité avec l'Hôte
 
 * **Générations Prises en Charge** : Familles DeepSeek Harness `0.2.x`, `0.3.x` et `0.4.x` (`>=0.2.2-rc.1 <0.5.0-0`) ;
-* **Versions Validées** : `0.4.0-alpha.1` et `0.3.0-rc.5` ont réussi l'ensemble des tests unitaires, contrats DOM/style et la validation E2E sur hôte réel isolé ; la matrice de compatibilité couvre les jalons `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5` et `0.4.0-alpha.1` (les préversions intermédiaires ne sont plus rejouées séparément) ;
+* **Versions Validées** : `0.4.0-alpha.2`, `0.4.0-alpha.1` et `0.3.0-rc.5` ont réussi l'ensemble des tests unitaires, contrats DOM/style et la validation E2E sur hôte réel isolé ; la matrice de compatibilité couvre les jalons `0.2.2-rc.1`, `0.2.2-rc.5`, `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, `0.3.0-rc.4`, `0.3.0-rc.5`, `0.4.0-alpha.1` et `0.4.0-alpha.2` (les préversions intermédiaires ne sont plus rejouées séparément) ;
 * **Prérequis d'Exécution** : Node.js `^22.19.0 || >=24.0.0`, pnpm `^11.0.0`.
 
 > ⚠️ **Attention** : N'activez pas simultanément Codex UI et `ds-bot`. Les deux extensions modifient les emplacements de la barre latérale avec des risques d'interférence.

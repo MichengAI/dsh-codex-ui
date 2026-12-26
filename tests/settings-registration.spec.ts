@@ -50,6 +50,7 @@ function setup() {
     get: () => ({ state: { getSnapshot: () => 'connected', subscribe: () => () => {} } }),
     remote: { $host: { isLoopback: false } },
     remoteAccess: { whenAccess: (_name: string, cb: () => void) => cb?.() },
+    reflect: { provide: () => () => {} },
     inject: () => () => {},
     effect: (callback: () => () => void) => { const off = callback(); disposers.push(off); return off },
   } as unknown as Context

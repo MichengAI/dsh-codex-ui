@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.27] - 2026-12-26
+
+- **Verified compatibility with DeepSeek Harness `0.4.0-alpha.2`**:
+  - **Latest host verified**: main layout, glass material theme, trajectory view full-width display, workspace picker, fullscreen settings skin, dual-column plugin page, and composer enhancements all work normally on `0.4.0-alpha.2`, while keeping backward compatibility across `0.2.2-rc.1` through `0.4.0-alpha.1` (`>=0.2.2-rc.1 <0.5.0-0`);
+  - **Support matrix and documentation updated**: multi-language README compatibility notes now include `0.4.0-alpha.2`.
+
 ## [2.4.26] - 2026-12-24
 
 - **Verified compatibility with DeepSeek Harness `0.4.0-alpha.1` and `0.3.0-rc.5`**:

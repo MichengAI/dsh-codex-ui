@@ -47,7 +47,7 @@ describe('业务路由的真实 Cordis 认证作用域', () => {
       const connection = host.plugin(connectionHost)
       await connection
       const peer = new connectionHost.Peer(host, { principal: { kind: 'owner' } })
-      // 0.4.0-alpha.1 类型声明将关联认证服务键改为 ':'；src/host-services.ts 仍保留 '.' 以兼容 0.2.x/0.3.x 宿主
+      // 0.4.0-alpha.1+ 类型声明将关联认证服务键改为 ':'；src/host-services.ts 仍保留 '.' 以兼容 0.2.x/0.3.x 宿主
       host['connection:authentication'].register({ authenticate: request => {
         const headers = request.headers
         const fixtureApproval = headers instanceof Headers ? headers.get('x-fixture-auth') : headers?.['x-fixture-auth']
