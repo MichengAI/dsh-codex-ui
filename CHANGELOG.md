@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.29] - 2026-12-29
+
+- **Verified compatibility with DeepSeek Harness `0.4.0-rc.2`**:
+  - **Latest host verified**: main layout, floating glass and tiled compatibility modes, dark and light themes, new-conversation workspace picker, conversation view, fullscreen two-column settings skin, Windows titlebar top clearance, Codex UI settings page, and composer enhancements all work normally on `0.4.0-rc.2`, while preserving backward compatibility across `0.2.2-rc.1` through `0.4.0-rc.1` (`>=0.2.2-rc.1 <0.5.0-0`);
+  - **Support matrix and documentation updated**: multi-language README compatibility notes now include `0.4.0-rc.2`.
+
 ## [2.4.28] - 2026-12-27
 
 - **Verified compatibility with DeepSeek Harness `0.4.0-rc.1`**:
