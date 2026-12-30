@@ -1,3 +1,4 @@
+import { independentAvailable } from '../../independent-chats/client.jsx'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -235,6 +236,9 @@ export function CodexWorkspacePicker(props: CodexWorkspacePickerProps) {
         suffix: suffixes.get(workspace.workspaceId),
         path: workspace.path,
       }))
+    if (independentAvailable() && '不在项目中工作'.includes(needle)) {
+      projects.unshift({ kind: 'project', id: 'dcu-independent' as WorkspaceId, label: '不在项目中工作', suffix: undefined, path: '独立会话' })
+    }
     return canCreate ? [...projects, { kind: 'create' }] : projects
   }, [snapshot.items, query, t, canCreate])
   const projectCount = canCreate ? rows.length - 1 : rows.length

@@ -3,7 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { CODEX_UI_API_ENDPOINTS } from './business-api.ts'
 import { dependencyStatuses, installDependency, installProgressSnapshot, noteHostInstallState, resolveDependencyRuntime, updateAllDependencies } from './dependency-manager.ts'
 import { captureScopedConnection, hostServices, type ConnectionServiceLike } from './host-services.ts'
-import { isSubPluginDisabledOnDisk } from './profile-resolver.ts'
+import { installChats } from './independent-chats/host.mjs'
+import { resolveCurrentProfile, isSubPluginDisabledOnDisk } from './profile-resolver.ts'
 import {
   SectionsDocumentError,
   SECTIONS_STORE_MAX_BYTES,
@@ -170,6 +171,7 @@ export const inject = ['webServer', 'profileContext', 'pluginManager']
 
 /** 提供不泄露地址、命令和凭证的连接器目录。 */
 export function apply(ctx: Context): void {
+  installChats(ctx, resolveCurrentProfile(ctx).profileDir)
   const scopedConnection = captureScopedConnection(ctx)
   const host = hostServices(ctx)
   ctx.effect(() => {

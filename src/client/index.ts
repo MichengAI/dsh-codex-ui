@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type {} from '@deepseek-ai/dsh-session'
+import { install as installIndependentChats } from '../independent-chats/client.jsx'
 import { AboutSection } from './AboutSection.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { observeSettingsSkin } from './settings-skin/index.ts'
@@ -32,6 +33,7 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   // 侧栏增强共用一次探活：分区标题与会话未读都随 sidebar 子插件启停，但不需要各发一次请求。
   const sidebarReady = checkSidebarEnabled()
+  installIndependentChats(ctx)
 
   ctx.effect(() => observeMobileWeb(), 'michengai-codex-ui: mobile web layout')
   ctx.effect(() => observeTheme(ctx), 'michengai-codex-ui: theme & appearance')

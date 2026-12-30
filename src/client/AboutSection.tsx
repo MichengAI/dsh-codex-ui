@@ -8,6 +8,7 @@ import { MANAGED_DEPENDENCIES, type ManagedDependencyId } from '../dependencies.
 import { NS } from './locales.ts'
 import { installErrorText } from './user-error.ts'
 import { ThemeSettingsCard } from './theme/ThemeSettingsCard.tsx'
+import { SettingsCard as IndependentChatsSettings } from '../independent-chats/client.jsx'
 import { ComposerSettingsCard } from './composer/ComposerSettingsCard.tsx'
 import { getClientContext } from './index.ts'
 
@@ -397,6 +398,7 @@ export function AboutSection(props: { t: TranslateNS<typeof NS>; close?: () => v
 
     {/* 区域二之一：输入框增强开关 */}
     <ComposerSettingsCard t={t} />
+    <IndependentChatsSettings ctx={ctx} />
 
     {/* 区域三：配套生态管理与在线更新卡片 */}
     <div className="dcu-section-card dcu-card-dependencies">
