@@ -1,6 +1,6 @@
 {
   "name": "@michengai/dsh-codex-suite-installer",
-  "version": "1.0.146",
+  "version": "1.0.147",
   "description": "轻量 DSH Codex Suite 安装器：将十一个成员装为同一 profile 的直接插件",
   "license": "Apache-2.0",
   "type": "module",
@@ -26,13 +26,13 @@
   },
   "dshCodexSuite": {
     "members": {
-      "@michengai/dsh-archive-manager": "1.12.3",
+      "@michengai/dsh-archive-manager": "1.12.6",
       "@michengai/dsh-codex-ui": "2.4.29",
       "@michengai/dsh-skills-manager": "1.5.30",
-      "@michengai/dsh-agency-agents": "1.6.6",
+      "@michengai/dsh-agency-agents": "1.6.7",
       "@michengai/dsh-im-connect": "1.0.73",
       "@michengai/dsh-automation": "1.2.6",
-      "@michengai/dsh-btw": "1.6.3",
+      "@michengai/dsh-btw": "1.7.0",
       "@michengai/dsh-simplify": "1.0.24",
       "@michengai/dsh-pua": "1.0.26",
       "@michengai/dsh-code-review": "1.0.27",

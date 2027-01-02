@@ -153,11 +153,11 @@ importers:
   packages/dsh-codex-suite:
     dependencies:
       '@michengai/dsh-agency-agents':
-        specifier: 1.6.6
-        version: 1.6.6(e61ed7cc290ec5d97079d8615221b956)
+        specifier: 1.6.7
+        version: 1.6.7(e61ed7cc290ec5d97079d8615221b956)
       '@michengai/dsh-archive-manager':
-        specifier: 1.12.3
-        version: 1.12.3(708cf17a2f411a1486f8fa907961b03f)
+        specifier: 1.12.6
+        version: 1.12.6(708cf17a2f411a1486f8fa907961b03f)
       '@michengai/dsh-automation':
         specifier: 1.2.6
         version: 1.2.6(08f0de8fec62d1bf5aa0c112d66f84fa)
@@ -684,8 +684,8 @@ packages:
   '@larksuiteoapi/node-sdk@1.73.0':
     resolution: {integrity: sha512-gs4EiupJ6RdYAEJGtuYrCVsB7wSMBwtUDK+ilpmOHD6RTvbtciW6AWciQO9coOQVuBZfh7hvAi25dPfCsny/nA==}
 
-  '@michengai/dsh-agency-agents@1.6.6':
-    resolution: {integrity: sha512-mpIrVsA5ruNr4HGRh/TjM3BBfcIwP/wXEUzRGEBE4UsOtoVHUGinfDfRmSI6cgFQEEH5kARbG4ly8EHDxZIy5Q==}
+  '@michengai/dsh-agency-agents@1.6.7':
+    resolution: {integrity: sha512-Rw5gVcYtEvb5UdPxTYhyeecCGMcuBkzmzeRqS+6tdVJY8oDw9nChV8KZ6CDJTH9V3qp0mNn/78fXo/BVjgUZSQ==}
     engines: {dsh: '>=0.2.2-rc.2 <0.5.0-0', node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': '>=4.0.1 <5.0.0'
@@ -714,8 +714,8 @@ packages:
       '@deepseek-ai/dsh-client-ui-settings':
         optional: true
 
-  '@michengai/dsh-archive-manager@1.12.3':
-    resolution: {integrity: sha512-BvWx4k+f21U3oXBHyNXaOvNl/K8u9B/wFg0Uwofs23zHWm51VnACDXGrpd3MNx/gQnlThPamPxgd9HS1l4UWBg==}
+  '@michengai/dsh-archive-manager@1.12.6':
+    resolution: {integrity: sha512-tS2PHaO8iAOsc2tZm7JZpWlB7iBm9xaI4n6GVxwRlSlwQ+DmVBacFjc2U2a9GCODbOYfD2t0UK09H13HAptHyw==}
     engines: {dsh: '>=0.2.2-rc.1 <0.5.0-0', node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': '>=4.0.1 <5.0.0'
@@ -2747,7 +2747,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@michengai/dsh-agency-agents@1.6.6(e61ed7cc290ec5d97079d8615221b956)':
+  '@michengai/dsh-agency-agents@1.6.7(e61ed7cc290ec5d97079d8615221b956)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.3
       '@deepseek-ai/dsh-client-connection': 0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3)(@deepseek-ai/dsh-scope@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3))
@@ -2766,7 +2766,7 @@ snapshots:
     optionalDependencies:
       '@deepseek-ai/dsh-client-ui-settings': 0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3)
 
-  '@michengai/dsh-archive-manager@1.12.3(708cf17a2f411a1486f8fa907961b03f)':
+  '@michengai/dsh-archive-manager@1.12.6(708cf17a2f411a1486f8fa907961b03f)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.1-alpha.3
       '@deepseek-ai/dsh-client-connection': 0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3)(@deepseek-ai/dsh-scope@0.4.1-alpha.2(@deepseek-ai/cordis@4.3.1-alpha.3))
