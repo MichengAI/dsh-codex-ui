@@ -9,8 +9,13 @@ export const NEW_CONVERSATION_STYLE = `
 [data-phase=hero] [data-conversation-scroll][class]{--dsh-composer-side-clearance:16px;justify-content:flex-start;scrollbar-gutter:stable both-edges}
 [data-phase=hero] [data-composer-seat]{flex:1 0 auto;min-height:100%}
 [data-phase=hero] [data-composer-seat]>:has([class*="_composerHero"]){display:flex;flex:1;flex-direction:column}
-[data-phase=hero] [class*="_composerHero"]{box-sizing:border-box;flex:1;width:100%;max-width:none;min-width:0;margin-inline:auto;gap:0;padding-bottom:32px}
+[data-phase=hero] [class*="_composerHero"]{box-sizing:border-box;flex:1;width:100%;max-width:none;max-height:none;min-width:0;margin-inline:auto;gap:0;padding-bottom:32px}
 [data-phase=hero] [class*="_composerHero"]>:first-child{box-sizing:border-box;flex:1;width:100%;max-width:768px;align-self:center;height:auto;min-height:340px;align-items:center;padding:32px 28px}
+/* 0.4.1-alpha.2：InputBar .root/.card 默认 flex-grow:1；真实宿主会在 _composerHero 与 .root 之间
+   插一层 display:contents 的 [data-slot="conversation.composer.bar"]，直接子选择器 > 会打在透明壳上
+   失效，因此改为后代选择器精确收敛 InputBar .root（:has(> [data-composer-card])）与卡片本身；
+   data-composer-expanded 由 .scroll 的显式高度驱动，仍可正常展开并在超视口时受 max-height 约束。 */
+[data-phase=hero] [class*="_composerHero"] :has(> [data-composer-card]),[data-phase=hero] [class*="_composerHero"] [data-composer-card]{flex:none;min-height:0}
 [data-phase=hero] [class*="_composerHero"]>:first-child>[class$="_stack"]{width:100%;max-width:none;min-width:0;align-items:center;gap:32px}
 [data-phase=hero] [class*="_composerHero"] [class$="_headline"]{grid-template-columns:46px auto auto;font-size:34px;line-height:44px}
 [data-phase=hero] [class*="_composerHero"] [class$="_fishHitbox"]{width:46px;height:46px}

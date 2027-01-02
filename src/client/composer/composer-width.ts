@@ -122,13 +122,12 @@ export function observeHeroWidthHandles(label: string): () => void {
         let moved = false
         let hadTakeover = false
         let previousHeroVar = ''
-        let previousCommittedWidth: number | undefined
         let pointerId: number | undefined
         // 最后一次真正拖到的宽度：窗口外松开时用它结算，而不是用「重新进窗」那一帧的坐标。
         let last = COMPOSER_MIN_WIDTH
         const delta = (event: PointerEvent) => initial + (event.clientX - origin) * (side === 'right' ? 2 : -2)
+        // 拖拽期间 keydown 被忽略、预览不落盘，committedWidth 不会被修改，只需回滚接管标记与行内变量。
         const rollbackPreview = () => {
-          committedWidth = previousCommittedWidth
           if (hadTakeover) {
             if (previousHeroVar) root.style.setProperty(HERO_WIDTH_VAR, previousHeroVar)
             else root.style.removeProperty(HERO_WIDTH_VAR)
@@ -142,9 +141,12 @@ export function observeHeroWidthHandles(label: string): () => void {
         const onWindowMove = (event: PointerEvent) => {
           if (!dragging || event.pointerId !== pointerId) return
           // 在窗口外松开时 pointerup 不会被投递，只剩一串 buttons=0 的 move：
-          // 这里按最后拖到的宽度落盘（不能用本次事件坐标，否则宽度会跟着重新进窗的位置跳一下并持久化）。
+          // 这里按最后拖到的宽度结算（若最后停回原点则回滚，与窗内松开一致），不使用重新进窗坐标。
           if (event.buttons === 0) {
-            if (moved) publish(last, true)
+            if (moved) {
+              if (last === initial) rollbackPreview()
+              else publish(last, true)
+            }
             finish()
             return
           }
@@ -190,7 +192,6 @@ export function observeHeroWidthHandles(label: string): () => void {
           moved = false
           hadTakeover = root.hasAttribute('data-dcu-hero-width')
           previousHeroVar = root.style.getPropertyValue(HERO_WIDTH_VAR)
-          previousCommittedWidth = committedWidth
           dragging = true
           activeDrags += 1
           pointerId = event.pointerId
@@ -210,7 +211,8 @@ export function observeHeroWidthHandles(label: string): () => void {
           finish()
         })
         handle.addEventListener('keydown', event => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) return
+          // 拖拽进行中忽略键盘调宽，避免 localStorage / committedWidth 与 rollbackPreview 不一致。
+          if (activeDrags > 0 || !['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) return
           event.preventDefault()
           const step = (event.key === 'ArrowRight' ? 1 : -1) * (side === 'right' ? 1 : -1) * 20
           publish(event.key === 'Home' ? COMPOSER_MIN_WIDTH : current() + step, true)

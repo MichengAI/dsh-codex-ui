@@ -168,7 +168,8 @@ test('卸载插件时回收 first-prompt 提供方，重挂可再注册', async 
   await ctx.plugin(SessionTitle)
   await ctx.plugin(Llm)
   const plugin = { name, inject, apply }
-  const fiber = await ctx.plugin(plugin)
+  const fiber = ctx.plugin(plugin)
+  await fiber
   expect(providers.size).toBe(1)
   await fiber.dispose()
   expect(providers.size).toBe(0)

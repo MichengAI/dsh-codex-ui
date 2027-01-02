@@ -48,9 +48,12 @@ function setup() {
     locale: { bind: () => (key: string) => key, register: () => () => {}, getSnapshot: () => ({ revision: 0 }), subscribe: () => () => {} },
     shortcuts: { register: () => () => {} },
     get: () => ({ state: { getSnapshot: () => 'connected', subscribe: () => () => {} } }),
+    connection: { state: { getSnapshot: () => 'connected', subscribe: () => () => {} } },
     remote: { $host: { isLoopback: false } },
     remoteAccess: { whenAccess: (_name: string, cb: () => void) => cb?.() },
+    // 兼容 0.4.0 及更早宿主（ctx.reflect）与 0.4.1-alpha.2 / cordis@4.3.1-alpha.3（ctx[Context.services]）。
     reflect: { provide: () => () => {} },
+    [Context.services]: { provide: () => () => {} },
     inject: () => () => {},
     effect: (callback: () => () => void) => { const off = callback(); disposers.push(off); return off },
   } as unknown as Context

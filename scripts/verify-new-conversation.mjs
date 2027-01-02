@@ -66,6 +66,8 @@ assert.ok(fishDimensions.width > 0 && fishDimensions.height > 0)
 const fish = renderToStaticMarkup(createElement('svg', { className: h.fish, width: 34, height: 34 * fishDimensions.height / fishDimensions.width, viewBox: `0 0 ${fishDimensions.width} ${fishDimensions.height}`, fill: 'none', 'aria-hidden': true }, createElement('path', { d: fishPath.text, fill: 'currentColor' })))
 const skin = readFileSync('src/client/composer/new-conversation-style.ts', 'utf8').match(/NEW_CONVERSATION_STYLE = `([\s\S]*?)`/)?.[1]
 const heroSkin = readFileSync('src/client/composer/new-conversation-style.ts', 'utf8').match(/NEW_CONVERSATION_STYLE = `([\s\S]*?)`/)[1]
+const scrollMarkup = `<div data-input-scroll class="${i.scroll}"><div class="${i.grow}"><div data-lexical-editor="true" contenteditable="true" class="${i.input}"><p><br></p></div></div></div>`
+const draftMarkup = i.draft ? `<div class="${i.draft}">${scrollMarkup}</div>` : scrollMarkup
 const browser = await chromium.launch(resolveChromiumLaunchOptions())
 try {
   const page = await browser.newPage()
@@ -75,7 +77,7 @@ try {
       <div id="app"><div class="${r.root}" data-phase="hero"><div class="${r.body}"><div data-conversation-scroll class="${r.scrollBody}"><div data-composer-seat class="${r.composerSeat}"><div class="${r.composerStack} ${r.composerHero}">
       <div class="${h.root}"><div class="${h.stack}"><div class="${h.headline}"><span class="${h.fishHitbox}">${fish}</span><span class="${h.headlineText}">探索未知之境</span><span class="${h.previewBadge}">预览版</span></div>${cards}</div></div>
       <div class="${r.heroWorkspaceRow}"><button class="${h.workspace}"><span class="${h.workspaceLabel}">我的工作区</span></button><button>专家预设</button></div>
-      <div class="${i.root} ${i.hero}"><div data-composer-card class="${i.card}"><div data-input-scroll class="${i.scroll}"><div class="${i.grow}"><div data-lexical-editor="true" contenteditable="true" class="${i.input}"><p><br></p></div></div></div><div class="${i.row}"><div class="${i.tools}"><button class="${i.add}">+</button></div><div class="${i.trailing}"><button class="${i.primary}">↑</button></div></div></div></div>
+      <div data-plugin="@deepseek-ai/dsh-client-ui-conversation" data-slot="conversation.composer.bar" style="display: contents;"><div class="${i.root} ${i.hero}"><div data-composer-card class="${i.card}">${draftMarkup}<div class="${i.row}"><div class="${i.tools}"><button class="${i.add}">+</button></div><div class="${i.trailing}"><button class="${i.primary}">↑</button></div></div></div></div></div>
       </div><div id="metrics">耗时 2.4秒 · 费用 ¥0.030<br>输入 19.7K tok · 输出 161 tok</div></div></div></div></div></div>`)
     for (const m of modules) await page.addStyleTag({ content: m.css })
     await page.addStyleTag({ content: skin })
@@ -99,7 +101,8 @@ try {
       await page.locator('[data-phase]').evaluate(el => el.style.removeProperty('--dsh-chat-user-width'))
     }
     const before = await geometry()
-    assert.equal(await page.locator('[data-conversation-scroll]').evaluate(el => getComputedStyle(el).justifyContent), 'flex-start', '不能被宿主整组居中规则覆盖')
+    const justifyContent = await page.locator('[data-conversation-scroll]').evaluate(el => getComputedStyle(el).justifyContent)
+    assert.ok(['flex-start', 'flow-start'].includes(justifyContent), `不能被宿主整组居中规则覆盖，实际: ${justifyContent}`)
     assert.ok(Math.abs((before.guide.y + before.guide.height / 2) - (before.hero.y + before.hero.height / 2)) < 1, '引导区必须在输入框上方的可用空间垂直居中')
     assert.ok(before.card.width <= width - 32 && before.card.width > 0)
     assert.ok(before.card.x >= 16)

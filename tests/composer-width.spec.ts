@@ -624,6 +624,150 @@ describe('新建页拖柄与宿主宽度变量的边界', () => {
       stop()
     }
   })
+
+  it('拖拽预览期间 styleObserver 微任务不会用 committedWidth 回弹覆盖预览值', async () => {
+    const root = mountHero()
+    const body = root.querySelector<HTMLElement>('._body')!
+    Object.defineProperty(root, 'clientWidth', { value: 1400, configurable: true })
+    body.style.setProperty('--dsh-chat-content-width', '880px')
+
+    const stop = observeHeroWidthHandles('调整宽度')
+    try {
+      const handle = root.querySelector<HTMLElement>('[data-dcu-width-handle="right"]')!
+      // 先提交 committedWidth = 960
+      handle.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 540, buttons: 1 }))
+      window.dispatchEvent(pointer('pointerup', { x: 540, buttons: 0 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('960px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('960')
+
+      // 第二次拖拽产生预览值 1040px，等待 styleObserver 微任务执行后仍必须保持 1040px
+      handle.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 540, buttons: 1 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('1040px')
+      await Promise.resolve()
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('1040px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('960')
+
+      window.dispatchEvent(pointer('pointerup', { x: 540, buttons: 0 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('1040px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('1040')
+    } finally {
+      stop()
+    }
+  })
+
+  it('已接管 960px 后 root.clientWidth 为 0（隐藏/未布局）时保持 960px，不误夹紧为 640px', () => {
+    const root = mountHero()
+    const body = root.querySelector<HTMLElement>('._body')!
+    let clientWidth = 1400
+    Object.defineProperty(root, 'clientWidth', { get: () => clientWidth, configurable: true })
+    body.style.setProperty('--dsh-chat-content-width', '880px')
+
+    const stop = observeHeroWidthHandles('调整宽度')
+    try {
+      const handle = root.querySelector<HTMLElement>('[data-dcu-width-handle="right"]')!
+      handle.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 540, buttons: 1 }))
+      window.dispatchEvent(pointer('pointerup', { x: 540, buttons: 0 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('960px')
+
+      clientWidth = 0
+      window.dispatchEvent(new Event('resize'))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('960px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('960')
+
+      clientWidth = 1400
+      window.dispatchEvent(new Event('resize'))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('960px')
+    } finally {
+      stop()
+    }
+  })
+
+  it('接管 960px 后按 Home 回到 640px 并缩扩始终保持 640px；拖拽期间忽略 keydown', () => {
+    const root = mountHero()
+    const body = root.querySelector<HTMLElement>('._body')!
+    let clientWidth = 1400
+    Object.defineProperty(root, 'clientWidth', { get: () => clientWidth, configurable: true })
+    body.style.setProperty('--dsh-chat-content-width', '880px')
+
+    const stop = observeHeroWidthHandles('调整宽度')
+    try {
+      const right = root.querySelector<HTMLElement>('[data-dcu-width-handle="right"]')!
+      const left = root.querySelector<HTMLElement>('[data-dcu-width-handle="left"]')!
+      right.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 540, buttons: 1 }))
+      window.dispatchEvent(pointer('pointerup', { x: 540, buttons: 0 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('960px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('960')
+
+      // 拖拽期间按键必须被忽略（同拖柄及另一侧拖柄），取消后与 localStorage 一致
+      right.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 520, buttons: 1 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('1000px')
+      right.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+      right.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+      left.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('1000px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('960')
+      window.dispatchEvent(pointer('pointercancel', { x: 520, buttons: 0 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('960px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('960')
+
+      // 非拖拽态按 Home：committedWidth 与偏好均更新为 640，缩扩不弹回 960
+      right.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('640px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('640')
+
+      clientWidth = 900
+      window.dispatchEvent(new Event('resize'))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('640px')
+      clientWidth = 1400
+      window.dispatchEvent(new Event('resize'))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('640px')
+    } finally {
+      stop()
+    }
+  })
+
+  it('窗口外松开（buttons=0）且最后停回原点时回滚预览、不接管不落盘', () => {
+    const root = mountHero()
+    const body = root.querySelector<HTMLElement>('._body')!
+    Object.defineProperty(root, 'clientWidth', { value: 1400, configurable: true })
+    body.style.setProperty('--dsh-chat-content-width', '880px')
+
+    const stop = observeHeroWidthHandles('调整宽度')
+    try {
+      const handle = root.querySelector<HTMLElement>('[data-dcu-width-handle="right"]')!
+      // 1. 未接管态：拖出 -> 移回原点 -> 窗口外松开
+      handle.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 540, buttons: 1 }))
+      expect(root.hasAttribute('data-dcu-hero-width')).toBe(true)
+      window.dispatchEvent(pointer('pointermove', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 620, buttons: 0 }))
+      expect(root.hasAttribute('data-dcu-hero-width')).toBe(false)
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('880px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBeNull()
+
+      // 2. 已接管态（920px）：拖出 -> 移回原点 -> 窗口外松开
+      handle.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 520, buttons: 1 }))
+      window.dispatchEvent(pointer('pointerup', { x: 520, buttons: 0 }))
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('920')
+
+      handle.dispatchEvent(pointer('pointerdown', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 550, buttons: 1 }))
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('1020px')
+      window.dispatchEvent(pointer('pointermove', { x: 500, buttons: 1 }))
+      window.dispatchEvent(pointer('pointermove', { x: 620, buttons: 0 }))
+      expect(root.hasAttribute('data-dcu-hero-width')).toBe(true)
+      expect(root.style.getPropertyValue('--dcu-hero-chat-width')).toBe('920px')
+      expect(localStorage.getItem(WIDTH_PREF_KEY)).toBe('920')
+    } finally {
+      stop()
+    }
+  })
 })
 
 it('宿主拖拽边界变更时明确失败，避免两套宽度规则漂移', () => {
