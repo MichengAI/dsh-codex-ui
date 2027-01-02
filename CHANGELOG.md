@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.4.30] - 2027-01-02
+
+- **Stop forcing conversation content width to 640px on startup** ([#136](https://github.com/MichengAI/dsh-codex-ui/issues/136)):
+  - **Preserve host adaptive width when unconfigured**: Enabling composer enhancements no longer writes the global conversation width preference on startup; both new-conversation and existing conversation pages keep the host's adaptive default width while the drag handles follow the actual width.
+  - **Save width only on explicit adjustment**: Preferences are saved only after dragging or adjusting width with the keyboard. Plain clicks, canceled drags, and releasing back at the starting position (including outside the window) leave stored preferences untouched, and keyboard width shortcuts are ignored while dragging.
+  - **Clamp safely on narrow viewports**: A wider saved preference visually narrows on smaller windows to prevent horizontal overflow and restores when the window widens without overwriting the saved value; resetting to the narrowest width with `Home` stays at that width.
+  - **Keep existing preferences intact**: Existing `640px` preferences are not deleted automatically; users who want adaptive width again can reset or clear the host width preference.
+- **Adapted and verified compatibility with DeepSeek Harness `0.4.1-alpha.2`**:
+  - **Fixed new-conversation layout on the latest host**: Fixed the empty composer card stretching vertically away from the bottom on `0.4.1-alpha.2` and prevented the hero area from being clipped in short windows, while preserving multiline growth and expand/collapse behavior.
+  - **Support matrix and documentation updated**: Multi-language README compatibility notes now include `0.4.1-alpha.2`, keeping backward compatibility across `0.2.2-rc.1` through `0.4.0-rc.2` (`>=0.2.2-rc.1 <0.5.0-0`).
+
 ## [2.4.29] - 2026-12-29
 
 - **Verified compatibility with DeepSeek Harness `0.4.0-rc.2`**:
