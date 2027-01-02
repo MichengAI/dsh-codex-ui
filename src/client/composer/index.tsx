@@ -19,7 +19,7 @@ function currentSessionId(state?: { current?: string; byId?: Record<string, { id
   }
   return undefined
 }
-import { initializeComposerWidth, observeHeroWidthHandles } from './composer-width.ts'
+import { observeHeroWidthHandles } from './composer-width.ts'
 import { NewConversationSuggestions } from './NewConversationSuggestions.tsx'
 import { ComposerPredictionOverlay } from './ComposerPredictionOverlay.tsx'
 import {
@@ -33,11 +33,6 @@ import { NEW_CONVERSATION_STYLE } from './new-conversation-style.ts'
 import { prefillNewConversation } from './new-conversation-draft.ts'
 
 export const COMPOSER_ENHANCEMENT_STYLE_ID = 'dcu-composer-enhancements-style'
-
-function browserStorage(): Storage | undefined {
-  try { return window.localStorage }
-  catch { return undefined }
-}
 
 /** 探测宿主 codex-ui-composer 子组件是否处于激活状态（遵循 fail-closed 契约） */
 export async function checkComposerEnabled(): Promise<boolean> {
@@ -90,7 +85,7 @@ function installComposerStyles(doc: Document = document): () => void {
 /**
  * 启动并管理 Composer 输入框核心增强能力：
  * 1. 终端风格输入历史记录与召回 (↑/↓)
- * 2. 输入框宽度初始化与拖拽手柄
+ * 2. 新建页输入区宽度拖拽手柄（不写入宿主默认宽度偏好）
  * 3. 新建会话建议卡片
  *
  * 当子插件关闭时，所有增强功能彻底注销并恢复 DSH 官方原生输入区。
@@ -119,14 +114,10 @@ export function observeComposerEnhancements(ctx: Context): () => void {
     // 1. 注入增强样式
     cleaners.push(installComposerStyles(document))
 
-    // 2. 初始化最适输入框宽度
-    const storage = browserStorage()
-    if (storage) initializeComposerWidth(storage)
-
-    // 3. 首页宽度拖拽手柄
+    // 2. 首页宽度拖拽手柄（不写入宿主默认宽度偏好，未拖拽前保留宿主自适应宽度）
     cleaners.push(observeHeroWidthHandles(t('home.resizeInput')))
 
-    // 4. 终端风格输入历史 (↑/↓)
+    // 3. 终端风格输入历史 (↑/↓)
     // registerInputHistory 内部管理 conversation.input.dock 插槽
     cleaners.push(registerInputHistory(ctx))
 
